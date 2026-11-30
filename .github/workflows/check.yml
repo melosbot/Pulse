@@ -4,7 +4,8 @@ name: Check
 # - push 到任意分支、每个 PR、手动触发都会跑；
 # - 同时产出 debug APK 与 release APK；配置了签名 Secrets 时 release 为 signed，
 #   否则为 unsigned；
-# - 产物挂在本次 workflow run 的 Artifacts 里，tag 发版仍走 release.yml。
+# - push 到 main 时额外滚动更新 tag 为 continuous 的 Pre-release，方便直接下载；
+# - PR 只保留 Actions Artifacts，正式版本仍由 v* tag 触发 release.yml。
 on:
   push:
     branches:
@@ -13,7 +14,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   check:
@@ -97,6 +98,36 @@ jobs:
             dist/mapping-${{ env.SHORT_SHA }}.txt
           if-no-files-found: error
           retention-days: 14
+
+      # 固定一个 continuous tag，只保留最新的开发版，避免 Releases 页面被每次提交刷屏。
+      # 正式版本走 release.yml 的 v* tag；PR 不发布 Pre-release。
+      - name: 更新开发版 Pre-release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHORT_SHA: ${{ env.SHORT_SHA }}
+          RELEASE_SIGNED: ${{ env.RELEASE_SIGNED }}
+        run: |
+          TAG="continuous"
+          cat > release-notes.md <<EOF
+          ## Pulse 开发版
+
+          这是 `main` 分支最新提交的自动构建，不是正式版本。
+
+          - 提交：`${SHORT_SHA}`
+          - Release APK：**${RELEASE_SIGNED}**
+          - 正式版本见带 `v*` 标签的 Release
+
+          debug APK 使用 debug 签名；release APK 在配置完整签名 Secrets 时为 signed，否则为 unsigned。
+          EOF
+          gh release delete "$TAG" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "$TAG" \
+            "dist/Pulse-debug-${SHORT_SHA}.apk" \
+            "dist/Pulse-release-${SHORT_SHA}.apk" \
+            --target "$GITHUB_SHA" \
+            --prerelease \
+            --title "Pulse 开发版 ${SHORT_SHA} (${RELEASE_SIGNED})" \
+            --notes-file release-notes.md
 
       # 失败时把测试与 lint 报告捞出来，否则只能看日志猜。
       - name: 上传测试与 lint 报告

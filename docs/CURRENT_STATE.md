@@ -33,7 +33,7 @@ Pulse 已经是一个可用的独立 Android Gotify 客户端：实时接收、�
 - **通知**：四档优先级渠道；验证码独立渠道；前台服务常驻通知；通知点击深链到详情
 - **验证码上岛**：小米焦点通知 / Android 16 Live Update 双路径，失败退普通通知；不读短信
 - **设置**：服务器/Token/测试连接、服务器版本与健康、通知开关与声音、主题模式、导出、清空、测试推送
-- **发布**：每次 push/PR 构建 debug + release artifact（配置签名 Secrets 时 release 为 signed，否则 unsigned）；tag 触发签名 APK + `mapping.txt`；R8 后 APK 约 2MB
+- **发布**：每次 push/PR 构建 debug + release artifact（配置签名 Secrets 时 release 为 signed，否则 unsigned）；push 到 `main` 更新固定 `continuous` Pre-release；tag 触发正式 Release + `mapping.txt`；R8 后 APK 约 2MB
 
 ### 页面与交互
 
@@ -89,7 +89,7 @@ Pulse 已经是一个可用的独立 Android Gotify 客户端：实时接收、�
 
 1. 真机验证 Doze 下的保活、开机自启与通知到达；必要时再评估 `setExactAndAllowWhileIdle`
 2. 检查新图标在启动器、主题图标与通知栏中的实际显示
-3. 在新仓库配置 release 签名 Secrets，验证 tag 发布流程后打 `v1.0.0` 标签
+3. 验证 `v1.0.0` Release 与 `continuous` Pre-release 的下载、签名与安装，确认 tag 发布流程
 
 ## 环境备忘
 

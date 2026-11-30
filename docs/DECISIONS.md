@@ -340,7 +340,7 @@ Miuix 0.9.5-rc02 的 AAR 声明 `minCompileSdk=37`、`minCompileMinorSdk=2`，�
 ### Decision
 
 - release 构建开启 R8（裁剪 + 优化 + 混淆 + 资源裁剪），自定义规则只保留必要 attributes
-- 版本名来自 `v*` tag，`versionCode` 取 workflow 运行序号；签名 keystore 与凭据来自 GitHub Secrets
+- 版本名来自 `v*` tag，`versionCode` 取提交时间戳；签名 keystore 与凭据来自 GitHub Secrets
 - 发布物同时上传 APK 与 `mapping-<版本>.txt`
 - 本地签名通过 `PULSE_KEYSTORE` / `PULSE_KEY_ALIAS` 等环境变量注入
 
@@ -425,3 +425,27 @@ Gotify 是自托管工具，用户对隐私的预期很高。诊断日志对排�
 - release 包出问题只能靠用户主动反馈，不能远程取证
 - 新增日志前先确认它不会带出 Token/消息正文/验证码
 - 导出功能不申请存储权限，只写 MediaStore 的「下载」目录
+
+---
+
+## ADR-018：双通道发布：continuous Pre-release + v* 正式 Release
+
+- Status: Accepted
+- Date: 2026-11-30
+
+### Decision
+
+- push 到 `main`：`check.yml` 构建并上传 Actions Artifacts，同时更新固定 tag `continuous` 的 **Pre-release**（debug APK + release APK）；只保留最新一次 `main` 构建，避免 Releases 页面被刷屏
+- PR 和普通分支：只保留 Actions Artifacts，不发布 Pre-release
+- push `v*` tag：`release.yml` 构建签名 release APK，创建正式 Release，并上传 APK + `mapping-<版本>.txt`
+- 两条通道的版本名都从 tag/提交派生，`versionCode` 取提交时间戳，保证同一提交的包版本一致
+
+### Rationale
+
+开发包需要让非开发者也能直接下载，但每个 commit 都建一个 Release 会让版本页不可用。固定 `continuous` 通道保留了“点开就能下”的便利，同时把正式 Release 留在 `v*` tag 上；Artifacts 继续承担历史构建和 mapping 的归档。
+
+### Consequences
+
+- `continuous` 是滚动通道，tag 和资产会被下一次 `main` 构建替换，不适合引用为长期版本
+- Pre-release 不进入 GitHub 的 latest release；正式版本必须打 `v*` tag
+- `continuous` 的 mapping 只在 Actions Artifacts 中保留，不在 Release 资产里重复占用空间

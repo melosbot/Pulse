@@ -79,18 +79,20 @@ Android 8+ 要求：想让长连接在息屏后不被杀，就必须跑前台服
 
 ## 发布
 
-### 每次提交的构建物
+### 每次 push 的构建物
 
 每次 push 或 PR 都会触发 [`.github/workflows/check.yml`](.github/workflows/check.yml)：跑单元测试与 lint 的同时，构建并上传两个 Artifact：
 
 - `Pulse-debug-<短 SHA>`：debug 签名，可直接安装
 - `Pulse-release-<短 SHA>-signed/unsigned`：R8 release 包；配置完整签名 Secrets 时为 signed，否则为 unsigned，并附带 `mapping-<短 SHA>.txt`
 
-到 Actions 对应 run 的 Artifacts 区下载即可。打 tag 仍走下面的签名发布流程。
+到 Actions 对应 run 的 Artifacts 区下载即可。
+
+push 到 `main` 时还会更新固定 tag [`continuous`](https://github.com/melosbot/Pulse/releases/tag/continuous) 的 **Pre-release**，只保留 `main` 最新一次构建的 debug 与 release APK；PR 和普通分支只保留 Artifacts，不发布 Pre-release。正式版本走下面的 tag 发布。
 
 ### 打 tag 发布
 
-推送 `v` 开头的标签会触发 [`.github/workflows/release.yml`](.github/workflows/release.yml)：跑单元测试 → 构建签名 release APK → 校验签名 → 创建 GitHub Release，并上传 APK 与 `mapping-<版本>.txt`。
+推送 `v` 开头的标签会触发 [`.github/workflows/release.yml`](.github/workflows/release.yml)：跑单元测试 → 构建签名 release APK → 校验签名 → 创建正式 GitHub Release，并上传 APK 与 `mapping-<版本>.txt`。
 
 ```bash
 git tag v1.0.0 && git push origin v1.0.0

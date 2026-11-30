@@ -1,0 +1,34 @@
+Pulse
+Copyright (c) 2026 melosbot
+
+Pulse is a derivative of the Android client originally published at:
+
+  https://github.com/zuijiaosy/gotify-android
+  Copyright (c) 2026 zuijiaosy
+  Licensed under the MIT License
+
+That project is the original upstream of this codebase. Its author is not
+the author of Pulse; the copyright notice is retained as required by the
+MIT License.
+
+The WebSocket keep-alive structure is derived from Gotify Android:
+
+  https://github.com/gotify/android
+  Copyright (c) 2018 Gotify
+  Licensed under the MIT License
+
+Derived portions:
+
+  - app/src/main/kotlin/io/github/melos/pulse/service/WebSocketConnection.kt
+    (WebSocket lifecycle, reconnection backoff, AlarmManager scheduling)
+  - app/src/main/kotlin/io/github/melos/pulse/service/WebSocketService.kt
+    (foreground service and network-change reconnect structure)
+  - app/src/main/kotlin/io/github/melos/pulse/service/BootCompletedReceiver.kt
+    (boot-time restart pattern)
+  - notification priority semantics (0 / 1-3 / 4-7 / 8-10)
+
+The MIT license text covering the original works and this project's
+modifications is reproduced in LICENSE.
+
+Pulse is an independent third-party client. It is not affiliated with or
+endorsed by the Gotify project or by zuijiaosy/gotify-android.

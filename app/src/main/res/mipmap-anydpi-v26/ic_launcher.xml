@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/ic_launcher_background" />
+    <!-- 108dp 画布上放 72dp 图形：正好铺满系统可见区域，mask 只裁掉 logo 自带的圆角 -->
+    <foreground android:drawable="@drawable/ic_launcher_logo" />
+    <monochrome android:drawable="@drawable/ic_launcher_monochrome" />
+</adaptive-icon>

@@ -1,0 +1,681 @@
+package io.github.melos.pulse.data
+
+import io.github.melos.pulse.model.GotifyApplication
+import io.github.melos.pulse.model.GotifyMessage
+import io.github.melos.pulse.model.ServerInfo
+import io.github.melos.pulse.net.GotifyClient
+import io.github.melos.pulse.net.GotifyError
+import io.github.melos.pulse.notify.FocusLog
+import io.github.melos.pulse.notify.NotificationService
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+sealed interface ConnectionState {
+    data object Checking : ConnectionState
+    data class Unconfigured(val hint: String) : ConnectionState
+    data object Connected : ConnectionState
+    data class Reconnecting(val hint: String) : ConnectionState
+    data class Failed(val hint: String) : ConnectionState
+}
+
+data class UiState(
+    val connection: ConnectionState = ConnectionState.Checking,
+    val messages: List<GotifyMessage> = emptyList(),
+    val apps: Map<Long, GotifyApplication> = emptyMap(),
+    val config: AppConfig = AppConfig(),
+    /** 服务器返回的当前用户名，设置页「当前状态」用；未连上时为 null */
+    val userName: String? = null,
+    /** 更旧的消息还能不能继续翻（列表滚到底自动加载） */
+    val hasMore: Boolean = false,
+    /** 正在加载下一页 */
+    val loadingMore: Boolean = false,
+    /** 本地库里累计缓存了多少条 */
+    val totalMessages: Int = 0,
+    /** 库里有消息的应用 id，通知页筛选弹层用 */
+    val messageAppIds: List<Long> = emptyList()
+) {
+    val statusText: String
+        get() = when (val c = connection) {
+            is ConnectionState.Checking -> "检查中…"
+            is ConnectionState.Unconfigured -> c.hint
+            is ConnectionState.Connected -> "已连接"
+            is ConnectionState.Reconnecting -> c.hint
+            is ConnectionState.Failed -> c.hint
+        }
+
+    val hasUnread: Boolean
+        get() = messages.any { isUnread(it) }
+
+    /** 水位线以上、并且没被单独点开过，才算未读 */
+    fun isUnread(message: GotifyMessage): Boolean =
+        message.id > config.lastReadMessageID && message.id !in config.readMessageIds
+
+    fun appName(appid: Long): String = apps[appid]?.name ?: "应用 $appid"
+}
+
+/**
+ * 唯一数据源，Application 级单例。
+ *
+ * Android 上 Activity 会随转屏、退后台、内存回收而销毁重建，所以连接不能放在 UI 层：
+ * WebSocketService 持有长连接，把流事件转发到这里；UI 只观察 [state]。
+ *
+ * 所有状态变更都在 [mutex] 内串行执行，流事件与手动刷新不会交错写状态。
+ */
+class GotifyRepository(
+    private val settings: AppSettings,
+    private val notifier: NotificationService,
+    private val messageDao: MessageDao
+) {
+    private val mutex = Mutex()
+
+    /**
+     * 本机创建过、且还记得私钥形式的应用 Token。
+     *
+     * gotify 的应用 Token 是一对 ED25519 密钥：创建时返回的是**私钥形式**（能推送），
+     * 之后 `GET` / `PUT` / 换头像回包里带的是**公钥形式**（拿它推送会 401）。
+     * 也就是说 Token 只在创建那一刻能拿到，写操作并不会重置它。
+     * 所以这里只缓存创建回包里的值，其它路径一律不覆盖。
+     */
+    private val knownTokens = mutableMapOf<Long, String>()
+    /** 内存窗口：库里是全量，这里只放当前这一屏能看到的 */
+    private val store = MessageStore()
+    private var hasMore = false
+    private var loadingMore = false
+    private var totalMessages = 0
+    private var messageAppIds: List<Long> = emptyList()
+    private var messageQuery = ""
+    private var messageFilter: Set<Long> = emptySet()
+
+    private val _state = MutableStateFlow(UiState())
+    val state: StateFlow<UiState> = _state.asStateFlow()
+
+    private var client: GotifyClient? = null
+    private var lastIdentity: String? = null
+
+    /**
+     * 通知基线：id 大于基线的补拉消息都是新消息，要通知。
+     * null = 初始加载失败、基线未知，此时退化为 pendingStreamNotifyIDs 补偿。
+     */
+    private var notifyBaseline: Long? = null
+
+    /**
+     * 空仓库补拉合并进来的消息 id：按历史消息处理不通知，但其中随后出现
+     * 缓冲流事件的（说明是补拉期间刚到达的新消息）须补发通知恰好一次。
+     */
+    private val pendingStreamNotifyIDs = mutableSetOf<Long>()
+
+    val currentClient: GotifyClient?
+        get() = client
+
+    /**
+     * 重读配置、验证连接、加载应用与消息。返回 true 表示可以启动实时流。
+     */
+    suspend fun refresh(): Boolean = mutex.withLock {
+        val config = settings.current()
+        FocusLog.trace("repo", "refresh 开始 url=${config.serverURL} 已配置=${config.isConfigured}")
+        // 进程刚起来时 lastIdentity 是空的：先把缓存记着的身份读回来，
+        // 否则下面会误判成「换了服务器」，每次冷启动都把本地缓存清掉
+        if (lastIdentity == null) {
+            lastIdentity = messageDao.cachedIdentity()
+        }
+        publish(config = config, connection = ConnectionState.Checking)
+
+        if (config.identity != lastIdentity) {
+            // 旧服务器的消息/应用/水位线对新服务器毫无意义，全部作废。
+            // 首次启动 lastIdentity 为 null 也走本分支，须跳过归零，
+            // 否则每次启动都会清掉持久化的已读水位线
+            store.clear()
+            messageDao.removeAll()
+            pendingStreamNotifyIDs.clear()
+            notifyBaseline = null
+            var effective = config
+            if (lastIdentity != null &&
+                (config.lastReadMessageID != 0L || config.readMessageIds.isNotEmpty())
+            ) {
+                settings.update { it.copy(lastReadMessageID = 0L, readMessageIds = emptySet()) }
+                effective = config.copy(lastReadMessageID = 0L, readMessageIds = emptySet())
+            }
+            lastIdentity = config.identity
+            messageDao.setCachedIdentity(config.identity)
+            publish(config = effective, apps = emptyMap(), userName = null)
+        } else if (store.messages.isEmpty() && messageDao.count() > 0) {
+            // 身份没变：先用本地缓存把窗口填上再发请求，
+            // 冷启动不该先白屏等网络
+            reloadWindow()
+            publish()
+        }
+
+        if (!config.isConfigured) {
+            client = null
+            publish(
+                connection = ConnectionState.Unconfigured("未配置：请先填写服务器地址与 Client Token"),
+                userName = null
+            )
+            return@withLock false
+        }
+
+        val newClient = GotifyClient(config.serverURL, config.clientToken)
+        client = newClient
+
+        val user = try {
+            newClient.currentUser()
+        } catch (e: GotifyError.Unauthorized) {
+            publish(connection = ConnectionState.Failed("Token 无效（401）"), userName = null)
+            return@withLock false
+        } catch (e: GotifyError.Http) {
+            publish(connection = ConnectionState.Failed("连接失败：HTTP ${e.code}，稍后自动重试"))
+            return@withLock true // 5xx 等瞬时错误交给流的重连退避
+        } catch (e: Exception) {
+            publish(connection = ConnectionState.Failed("无法连接服务器，稍后自动重试"))
+            return@withLock true
+        }
+        publish(connection = ConnectionState.Connected, userName = user.name)
+
+        // 同一身份重复 refresh 时保留旧基线：流取消间隙到达的消息也要通知
+        val priorBaseline = notifyBaseline
+        val fresh = loadInitial(newClient)
+        if (fresh != null) {
+            if (priorBaseline != null) {
+                fresh.filter { it.id > priorBaseline }.sortedBy { it.id }.forEach { notifyIfEnabled(it) }
+            }
+            // 加载成功即知道服务器此刻的消息上界（空历史时为 0）
+            notifyBaseline = messageDao.maxId()
+        } else {
+            notifyBaseline = null
+            publish(connection = ConnectionState.Reconnecting("消息加载失败，等待实时流补拉"))
+        }
+        true
+    }
+
+    /** 实时流连上：REST 补拉断线期间遗漏的消息 */
+    suspend fun onStreamConnected() = mutex.withLock {
+        val client = this.client ?: return@withLock
+        publish(connection = ConnectionState.Connected)
+
+        val maxID = messageDao.maxId()
+        var backfill: List<GotifyMessage>? = null
+        // 瞬时失败重试三次；空仓库时直接拉最新页，否则从最新页回翻
+        for (attempt in 0 until 3) {
+            backfill = try {
+                if (maxID > 0) client.messagesNewer(maxID) else client.messages(limit = 100).messages
+            } catch (_: Exception) {
+                null
+            }
+            if (backfill != null) break
+            delay(2000L * (attempt + 1))
+        }
+
+        if (state.value.apps.isEmpty()) reloadApps(client)
+
+        if (backfill == null) {
+            // 实时流仍在，仅补拉失败：提示手动刷新，不中断连接
+            publish(connection = ConnectionState.Reconnecting("消息补拉失败，可下拉刷新"))
+            return@withLock
+        }
+
+        val fresh = messageDao.insertAll(backfill)
+        reloadWindow()
+        // 补拉中出现未知 appid（断线期间新建的应用）先重拉元数据，列表和通知才有正确应用名
+        if (fresh.any { state.value.apps[it.appid] == null }) reloadApps(client)
+
+        val baseline = notifyBaseline
+        if (baseline != null) {
+            // 基线已知：id 大于基线的都是新消息，补发通知；与缓冲流事件互斥恰好一次
+            fresh.filter { it.id > baseline }.sortedBy { it.id }.forEach { notifyIfEnabled(it) }
+        } else {
+            // 基线未知（初始加载失败）：补拉内容新旧莫辨，不直接通知；
+            // 其中随后出现缓冲流事件的由 onStreamMessage 补发
+            pendingStreamNotifyIDs.clear()
+            pendingStreamNotifyIDs.addAll(fresh.map { it.id })
+        }
+        notifyBaseline = messageDao.maxId()
+        publish()
+    }
+
+    /** 收到实时消息 */
+    suspend fun onStreamMessage(message: GotifyMessage) = mutex.withLock {
+        val isNew = messageDao.insert(message)
+        if (isNew && matchesCurrentView(message)) {
+            store.insert(message)
+            totalMessages = messageDao.count()
+        }
+        val compensate = !isNew && pendingStreamNotifyIDs.remove(message.id)
+        if (isNew || compensate) {
+            if (state.value.apps[message.appid] == null) {
+                client?.let { reloadApps(it) }
+            }
+            notifyIfEnabled(message)
+        }
+        // 刻意不在这里更新 notifyBaseline：null 表示"基线未知"，是 pendingStreamNotifyIDs
+        // 补偿机制的开关，在这里赋值会把它关掉。基线只由 onStreamConnected 末尾统一推进。
+        publish()
+    }
+
+    suspend fun onStreamDisconnected(reason: String) = mutex.withLock {
+        publish(connection = ConnectionState.Reconnecting(reason))
+    }
+
+    /** 把水位线推到当前最大消息 id：之后到达的消息才算未读（ADR-009） */
+    suspend fun markAllRead() = mutex.withLock {
+        val newest = messageDao.maxId()
+        settings.update { it.copy(lastReadMessageID = newest, readMessageIds = emptySet()) }
+        publish(config = settings.current())
+    }
+
+    /**
+     * 打开详情即已读。水位线不动，只在 readMessageIds 里记一笔，
+     * 让「读过旧消息、更新的仍未读」可以被表达。
+     */
+    suspend fun markRead(messageId: Long) = mutex.withLock {
+        val config = settings.current()
+        if (messageId <= config.lastReadMessageID || messageId in config.readMessageIds) {
+            return@withLock
+        }
+        val ids = (config.readMessageIds + messageId)
+            .filter { it > config.lastReadMessageID }
+            .takeLast(MAX_READ_IDS)
+            .toSet()
+        settings.update { it.copy(readMessageIds = ids) }
+        publish(config = settings.current())
+    }
+
+    /**
+     * 删除一条消息：先删服务器，再清本地缓存与通知。
+     * 服务器删除失败（离线、5xx）时保留本地消息，让用户能重试，
+     * 而不是删完本地、服务器上却还在、下次刷新又冒出来。
+     */
+    suspend fun deleteMessage(messageId: Long): Result<Unit> = mutex.withLock {
+        val api = client ?: return@withLock Result.failure(IllegalStateException("未连接到服务器"))
+        try {
+            api.deleteMessage(messageId)
+        } catch (e: Exception) {
+            return@withLock Result.failure(e)
+        }
+        messageDao.remove(messageId)
+        store.remove(messageId)
+        totalMessages = messageDao.count()
+        messageAppIds = messageDao.appIds()
+        notifier.cancelMessage(messageId)
+        publish()
+        Result.success(Unit)
+    }
+
+    /** 通知页搜索：改关键词后重载第一页（库是唯一真相，窗口只放一页） */
+    suspend fun setMessageQuery(query: String) = mutex.withLock {
+        if (query == messageQuery) return@withLock
+        messageQuery = query
+        reloadWindow()
+        publish()
+    }
+
+    /** 通知页按来源筛选（多选）；空集合表示不筛 */
+    suspend fun setMessageFilter(appIds: Set<Long>) = mutex.withLock {
+        if (appIds == messageFilter) return@withLock
+        messageFilter = appIds
+        reloadWindow()
+        publish()
+    }
+
+    /** 滚到底：从库里取更旧的一页；库里没有了就往服务器补拉一次 */
+    suspend fun loadOlder() = mutex.withLock {
+        if (!hasMore || loadingMore) return@withLock
+        loadingMore = true
+        publish()
+        try {
+            val before = store.oldestID
+            if (before <= 0) {
+                hasMore = false
+                return@withLock
+            }
+            var page = pageFor(beforeId = before)
+            if (page.isEmpty() && messageQuery.isBlank() && messageFilter.isEmpty()) {
+                val api = client
+                if (api != null) {
+                    val older = runCatching {
+                        api.messages(limit = 100, since = before).messages
+                    }.getOrNull().orEmpty()
+                    if (older.isNotEmpty()) {
+                        messageDao.insertAll(older)
+                        page = pageFor(beforeId = before)
+                    }
+                }
+            }
+            store.appendOlder(page.take(PAGE_SIZE))
+            // 只有「最旧一条真的往前挪了」才继续翻，否则说明库里已经到底，
+            // 再请求也是同一页（筛选/搜索状态下尤其容易空转）
+            hasMore = page.size > PAGE_SIZE && store.oldestID < before
+            totalMessages = messageDao.count()
+        } finally {
+            loadingMore = false
+            publish()
+        }
+    }
+
+    /** 导出用：库里的全部消息（按 id 降序） */
+    suspend fun exportMessages(): List<GotifyMessage> = messageDao.all()
+
+    /**
+     * 只验证一组地址/Token 能不能连上，不改动已保存的配置（设置页的「测试」）。
+     * IO 留在仓库层，UI 只拿结果文案。
+     */
+    suspend fun testConnection(serverURL: String, clientToken: String): Result<String> {
+        if (serverURL.isBlank() || clientToken.isBlank()) {
+            return Result.failure(IllegalStateException("请先填写服务器地址与 Client Token"))
+        }
+        return try {
+            Result.success(GotifyClient(serverURL, clientToken).currentUser().name)
+        } catch (e: GotifyError.Unauthorized) {
+            Result.failure(IllegalStateException("Token 无效（401）"))
+        } catch (e: GotifyError.Http) {
+            Result.failure(IllegalStateException("连接失败：HTTP ${e.code}"))
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException("无法连接服务器，请检查地址与网络"))
+        }
+    }
+
+    /**
+     * 应用管理（POST/PUT/DELETE /application）。改完立刻重拉一次列表，
+     * 让首页的「来源应用名」和设置页的应用列表同时刷新。
+     */
+    suspend fun createApplication(
+        name: String,
+        description: String,
+        defaultPriority: Int = 0
+    ): Result<GotifyApplication> = mutex.withLock {
+        val client = client ?: return@withLock Result.failure(IllegalStateException("请先配置服务器"))
+        runCatching {
+            val created = client.createApplication(
+                name = name.trim(),
+                description = description.trim(),
+                defaultPriority = defaultPriority
+            )
+            created.token.takeIf { it.isNotBlank() }?.let { knownTokens[created.id] = it }
+            reloadApps(client)
+            created
+        }
+    }
+
+    suspend fun updateApplication(
+        id: Long,
+        name: String,
+        description: String,
+        defaultPriority: Int = 0
+    ): Result<Unit> = mutex.withLock {
+        val client = client ?: return@withLock Result.failure(IllegalStateException("请先配置服务器"))
+        runCatching {
+            client.updateApplication(
+                id = id,
+                name = name.trim(),
+                description = description.trim(),
+                defaultPriority = defaultPriority
+            )
+            // 回包里的 token 是公钥形式，不能推送也不能展示，直接丢弃
+            reloadApps(client)
+        }
+    }
+
+    /**
+     * 上传应用头像（multipart，字段名 file）。
+     * 图片原样上传，不做缩放/转码；服务端只接受 .png/.jpg/.jpeg 的文件名后缀。
+     */
+    suspend fun uploadApplicationImage(id: Long, bytes: ByteArray, mime: String): Result<Unit> =
+        mutex.withLock {
+            val client = client ?: return@withLock Result.failure(IllegalStateException("请先配置服务器"))
+            runCatching {
+                client.uploadApplicationImage(id = id, bytes = bytes, mime = mime)
+                // 同上：回包 token 是公钥形式，丢弃
+                reloadApps(client)
+            }
+        }
+
+    suspend fun reloadConfig() = mutex.withLock {
+        publish(config = settings.current())
+    }
+
+    /** 返回本次真正新入库的消息（供通知判断）；null 表示消息列表加载失败 */
+    private suspend fun loadInitial(client: GotifyClient): List<GotifyMessage>? {
+        reloadApps(client)
+        val page = try {
+            client.messages(limit = 100)
+        } catch (_: Exception) {
+            return null
+        }
+        val fresh = messageDao.insertAll(page.messages)
+        reloadWindow()
+        publish()
+        return fresh
+    }
+
+    /** 当前搜索/筛选下的一页（多取一条用来判断还有没有更旧的） */
+    private fun pageFor(beforeId: Long? = null): List<GotifyMessage> {
+        val keyword = messageQuery.takeIf { it.isNotBlank() }
+        val appSearchIds = keyword
+            ?.let { q -> _state.value.apps.values.filter { it.name.contains(q, true) }.map { it.id } }
+            ?.toSet()
+            .orEmpty()
+        return messageDao.page(
+            limit = PAGE_SIZE + 1,
+            beforeId = beforeId,
+            appIds = messageFilter,
+            appSearchIds = appSearchIds,
+            query = keyword
+        )
+    }
+
+    /** 重新取第一页，替换内存窗口 */
+    private fun reloadWindow() {
+        val page = pageFor()
+        store.reset(page.take(PAGE_SIZE))
+        hasMore = page.size > PAGE_SIZE
+        totalMessages = messageDao.count()
+        messageAppIds = messageDao.appIds()
+    }
+
+    /** 实时消息是否落在当前搜索/筛选里（落在里面才需要进窗口） */
+    private fun matchesCurrentView(message: GotifyMessage): Boolean {
+        if (messageFilter.isNotEmpty() && message.appid !in messageFilter) return false
+        val keyword = messageQuery
+        if (keyword.isBlank()) return true
+        if ((message.title ?: "").contains(keyword, true)) return true
+        if (message.message.contains(keyword, true)) return true
+        return _state.value.appName(message.appid).contains(keyword, true)
+    }
+
+    private suspend fun reloadApps(client: GotifyClient) {
+        val list = try {
+            client.applications()
+        } catch (e: Exception) {
+            FocusLog.trace("repo", "应用列表加载失败 ${e::class.simpleName}: ${e.message}")
+            return
+        }
+        FocusLog.trace("repo", "应用列表 ${list.size} 个")
+        // 服务端返回的 token 是公钥形式（推送会 401），只保留本机创建时拿到的私钥形式
+        publish(apps = list.associate { app -> app.id to app.copy(token = knownTokens[app.id].orEmpty()) })
+    }
+
+    private fun describe(state: ConnectionState): String = when (state) {
+        is ConnectionState.Unconfigured -> state.hint
+        is ConnectionState.Reconnecting -> state.hint
+        is ConnectionState.Failed -> state.hint
+        ConnectionState.Checking, ConnectionState.Connected -> ""
+    }
+
+    private companion object {
+        /** 一次滑动的分页大小 */
+        const val PAGE_SIZE = 50
+
+        /** 水位线以上单独读过的 id 最多记这么多 */
+        const val MAX_READ_IDS = 200
+    }
+
+    /** 所有新消息通知的统一出口：用户级开关与声音偏好在此生效 */
+    private fun notifyIfEnabled(message: GotifyMessage) {
+        val config = _state.value.config
+        if (!config.notificationsEnabled) return
+        notifier.notifyMessage(
+            message = message,
+            appName = _state.value.appName(message.appid),
+            sound = config.soundEnabled
+        )
+    }
+
+    private fun publish(
+        connection: ConnectionState? = null,
+        config: AppConfig? = null,
+        apps: Map<Long, GotifyApplication>? = null,
+        userName: String? = _state.value.userName
+    ) {
+        if (connection != null && connection != _state.value.connection) {
+            FocusLog.trace("repo", "连接状态 -> ${connection::class.simpleName} ${describe(connection)}")
+        }
+        _state.value = _state.value.copy(
+            connection = connection ?: _state.value.connection,
+            config = config ?: _state.value.config,
+            apps = apps ?: _state.value.apps,
+            userName = userName,
+            messages = store.messages,
+            hasMore = hasMore,
+            loadingMore = loadingMore,
+            totalMessages = totalMessages,
+            messageAppIds = messageAppIds
+        )
+    }
+
+    /**
+     * 清空全部消息（DELETE /message）。服务器优先：删不掉就保留本地，
+     * 免得「本地空了、服务器还在」，下次刷新又全部冒出来。
+     */
+    suspend fun clearAllMessages(): Result<Int> = mutex.withLock {
+        val api = client ?: return@withLock Result.failure(IllegalStateException("未连接到服务器"))
+        val windowIds = store.messages.map { it.id }
+        try {
+            api.deleteAllMessages()
+        } catch (e: Exception) {
+            return@withLock Result.failure(e)
+        }
+        val removed = messageDao.removeAll()
+        store.clear()
+        totalMessages = 0
+        messageAppIds = emptyList()
+        hasMore = false
+        windowIds.forEach { notifier.cancelMessage(it) }
+        publish()
+        Result.success(removed)
+    }
+
+    /** 清空某个应用下的全部消息（DELETE /application/{id}/message） */
+    suspend fun clearApplicationMessages(appId: Long): Result<Int> = mutex.withLock {
+        val api = client ?: return@withLock Result.failure(IllegalStateException("未连接到服务器"))
+        try {
+            api.deleteApplicationMessages(appId)
+        } catch (e: Exception) {
+            return@withLock Result.failure(e)
+        }
+        val removed = messageDao.removeByApp(appId)
+        store.removeWhere { it.appid == appId }
+        totalMessages = messageDao.count()
+        messageAppIds = messageDao.appIds()
+        publish()
+        Result.success(removed)
+    }
+
+    /**
+     * 手动排序（长按拖拽）：按给定 id 顺序重排。
+     *
+     * 服务端的 `sortKey` 是字符串，列表按它升序排；默认值由服务端随机生成，
+     * 没法直接算中间值，所以把整张表的 sortKey 重编号成 0000、0001…
+     * 只写真的变了的那些（写完全量 reload 一次，保证与服务端一致）。
+     */
+    suspend fun reorderApplications(orderedIds: List<Long>): Result<Unit> = mutex.withLock {
+        val api = client ?: return@withLock Result.failure(IllegalStateException("请先配置服务器"))
+        // 用服务器上的全量应用列表来重编号：sort_key 上有 (user_id, sort_key) 唯一索引，
+        // 只重排界面上这几个应用，会把「别人」的 key 留在地雷位置，
+        // 第一次写入就 400 sort key is not unique。
+        val serverApps = try {
+            api.applications()
+        } catch (e: Exception) {
+            return@withLock Result.failure(e)
+        }
+        val byId = serverApps.associateBy { it.id }
+        val ordered = orderedIds.mapNotNull { byId[it] } +
+            serverApps.filter { it.id !in orderedIds }.sortedBy { it.sortKey }
+        if (ordered.size < 2) return@withLock Result.success(Unit)
+        val finalKeys = ordered.mapIndexed { position, app -> app.id to position.toString().padStart(4, '0') }
+            .toMap()
+        // 只改真正需要变的；一个都不变就不用碰服务器
+        val changes = ordered.filter { finalKeys[it.id] != it.sortKey }
+        if (changes.isEmpty()) return@withLock Result.success(Unit)
+        // 服务端 sort_key 有 (user_id, sort_key) 唯一索引，直接按目标顺序写会撞车
+        // （例如把 0000 写给原本排第二的应用时，0000 还在别人身上），
+        // 所以先全部改成互不相同的临时 key，再写最终 key。
+        val nonce = System.currentTimeMillis().toString(36)
+        try {
+            changes.forEachIndexed { index, application ->
+                api.updateApplication(
+                    id = application.id,
+                    name = application.name,
+                    description = application.description,
+                    defaultPriority = application.defaultPriority,
+                    sortKey = "tmp-$nonce-$index"
+                )
+            }
+            changes.forEach { application ->
+                api.updateApplication(
+                    id = application.id,
+                    name = application.name,
+                    description = application.description,
+                    defaultPriority = application.defaultPriority,
+                    sortKey = finalKeys.getValue(application.id)
+                )
+            }
+        } catch (e: Exception) {
+            return@withLock Result.failure(e)
+        }
+        reloadApps(api)
+        Result.success(Unit)
+    }
+
+    /** 服务器概览：合并 version / gotifyinfo / health 三个公开接口 */
+    suspend fun serverInfo(): Result<ServerInfo> {
+        val api = client ?: return Result.failure(IllegalStateException("未连接到服务器"))
+        return try {
+            val version = api.version()
+            val info = api.gotifyInfo()
+            val health = api.health()
+            Result.success(
+                ServerInfo(
+                    version = version.version,
+                    buildDate = version.buildDate,
+                    localAuth = info.localAuth,
+                    oidc = info.oidc,
+                    health = health.health,
+                    database = health.database
+                )
+            )
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * 发送一条测试通知：用当前客户端 Token + 目标 appid POST /message。
+     * 这样不用在手机上再存一份应用 Token，也能验证「推送 → 通知 → 上岛」整条链路。
+     */
+    suspend fun sendTestMessage(appId: Long): Result<Long> {
+        val api = client ?: return Result.failure(IllegalStateException("未连接到服务器"))
+        return try {
+            val message = api.postMessage(
+                appId = appId,
+                title = "测试通知",
+                message = "这是一条来自 Gotify App 的测试通知，收到即说明推送链路正常。"
+            )
+            Result.success(message.id)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+}

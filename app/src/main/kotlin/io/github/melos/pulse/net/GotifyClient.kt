@@ -13,6 +13,9 @@ import io.github.melos.pulse.model.PagedMessages
 import io.github.melos.pulse.notify.FocusLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
@@ -20,12 +23,17 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
 import okhttp3.Request
+import okhttp3.Response
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.concurrent.TimeUnit
 
 sealed class GotifyError(message: String) : Exception(message) {
     object Unauthorized : GotifyError("Token 无效（401）")
-    data class Http(val code: Int) : GotifyError("HTTP $code")
+
+    /** [detail] 是服务端 `errorDescription` 原文，带上它才看得出 500 到底为什么 */
+    data class Http(val code: Int, val detail: String = "") : GotifyError(
+        if (detail.isBlank()) "HTTP $code" else "HTTP $code：$detail"
+    )
     object InvalidResponse : GotifyError("响应格式错误")
     object InvalidUrl : GotifyError("服务器地址无效")
 }
@@ -52,14 +60,24 @@ class GotifyClient(
 
     suspend fun applications(): List<GotifyApplication> = get("application")
 
+    /**
+     * 新建应用。带 [sortKey] 时服务端直接用它，跳过自己的「取最大键 +1」逻辑——
+     * 那段逻辑遇到历史遗留的坏键会 500，客户端自己算键更稳（见 `data/SortKeys.kt`）。
+     */
     suspend fun createApplication(
         name: String,
         description: String,
-        defaultPriority: Int = 0
+        defaultPriority: Int = 0,
+        sortKey: String? = null
     ): GotifyApplication = send(
         "POST",
         "application",
-        ApplicationPayload(name = name, description = description, defaultPriority = defaultPriority)
+        ApplicationPayload(
+            name = name,
+            description = description,
+            defaultPriority = defaultPriority,
+            sortKey = sortKey
+        )
     )
 
     suspend fun updateApplication(
@@ -118,9 +136,9 @@ class GotifyClient(
                     response.code == 401 || response.code == 403 -> throw GotifyError.Unauthorized
                     !response.isSuccessful -> {
                         // 把服务端原文带出来：404 多半是应用已被删掉，400 才是图片格式问题
-                        val detail = response.body?.string().orEmpty().take(120)
-                        FocusLog.trace("net", "上传头像失败 ${response.code} $detail")
-                        throw GotifyError.Http(response.code)
+                        val error = errorFor(response)
+                        FocusLog.trace("net", "上传头像失败 ${response.code} ${error.message}")
+                        throw error
                     }
                     else -> response.body?.string() ?: throw GotifyError.InvalidResponse
                 }
@@ -215,7 +233,7 @@ class GotifyClient(
                     response.code == 401 || response.code == 403 -> throw GotifyError.Unauthorized
                     response.code == 404 -> Unit
                     response.code == 400 && tolerateBadRequest -> Unit
-                    !response.isSuccessful -> throw GotifyError.Http(response.code)
+                    !response.isSuccessful -> throw errorFor(response)
                 }
             }
         }
@@ -250,7 +268,7 @@ class GotifyClient(
                 FocusLog.trace("net", "$method $path -> ${response.code}")
                 when {
                     response.code == 401 || response.code == 403 -> throw GotifyError.Unauthorized
-                    !response.isSuccessful -> throw GotifyError.Http(response.code)
+                    !response.isSuccessful -> throw errorFor(response)
                     else -> response.body?.string() ?: throw GotifyError.InvalidResponse
                 }
             }
@@ -284,7 +302,7 @@ class GotifyClient(
                 FocusLog.trace("net", "GET $path -> ${response.code}")
                 when {
                     response.code == 401 || response.code == 403 -> throw GotifyError.Unauthorized
-                    !response.isSuccessful -> throw GotifyError.Http(response.code)
+                    !response.isSuccessful -> throw errorFor(response)
                     else -> response.body?.string() ?: throw GotifyError.InvalidResponse
                 }
             }
@@ -295,5 +313,17 @@ class GotifyClient(
             FocusLog.trace("net", "$path 解析失败 ${e.message}")
             throw GotifyError.InvalidResponse
         }
+    }
+
+    /** gotify 的错误体固定是 `{"error":…,"errorCode":…,"errorDescription":…}` */
+    private fun errorFor(response: Response): GotifyError {
+        val raw = runCatching { response.body?.string() }.getOrNull().orEmpty()
+        val detail = runCatching {
+            val obj = GotifyJson.parseToJsonElement(raw).jsonObject
+            obj["errorDescription"]?.jsonPrimitive?.contentOrNull
+                ?: obj["error"]?.jsonPrimitive?.contentOrNull
+        }.getOrNull().orEmpty()
+        FocusLog.trace("net", "${response.code} ${detail.ifBlank { "(无可读错误信息)" }}")
+        return GotifyError.Http(response.code, detail)
     }
 }

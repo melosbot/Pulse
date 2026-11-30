@@ -115,4 +115,31 @@ class GotifyClientTest {
         val url = client().imageUrl(app)
         assertTrue(url!!.endsWith("/static/defaultapp.png"))
     }
+
+    /** 服务端自己算键时会解析最大 sortKey，遇到旧版写下的键直接 500，所以客户端显式给键 */
+    @Test
+    fun `新建应用带上显式 sortKey`() = runBlocking {
+        enqueue("""{"id":1,"name":"x","token":"gtfya.abc","sortKey":"a5"}""")
+        client().createApplication(name = "x", description = "", sortKey = "a5")
+        val request = server.takeRequest()
+        assertEquals("POST", request.method)
+        assertTrue(request.path!!.endsWith("/application"))
+        assertTrue(request.body.readUtf8().contains("\"sortKey\":\"a5\""))
+    }
+
+    /** 500 只报 “HTTP 500” 没法排查，必须把服务端 errorDescription 带出来 */
+    @Test
+    fun `500 带出服务端错误原文`() = runBlocking {
+        enqueue(
+            """{"error":"Internal Server Error","errorCode":500,"errorDescription":"invalid order key head: 0"}""",
+            code = 500
+        )
+        try {
+            client().createApplication(name = "x", description = "")
+            fail("应当抛出 GotifyError.Http")
+        } catch (e: GotifyError.Http) {
+            assertEquals(500, e.code)
+            assertTrue(e.message!!.contains("invalid order key head: 0"))
+        }
+    }
 }

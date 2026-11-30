@@ -388,10 +388,14 @@ class GotifyRepository(
     ): Result<GotifyApplication> = mutex.withLock {
         val client = client ?: return@withLock Result.failure(IllegalStateException("请先配置服务器"))
         runCatching {
+            // sortKey 必须由客户端显式给出：服务端自己算键时会先解析「表里最大的 sortKey」，
+            // 遇到历史遗留的坏键就直接 500（旧版本拖拽排序留下的 0000 / tmp-…）。
+            val existing = repairSortKeysIfNeeded(client, client.applications())
             val created = client.createApplication(
                 name = name.trim(),
                 description = description.trim(),
-                defaultPriority = defaultPriority
+                defaultPriority = defaultPriority,
+                sortKey = SortKeys.between(existing.maxOfOrNull { it.sortKey }, null)
             )
             created.token.takeIf { it.isNotBlank() }?.let { knownTokens[created.id] = it }
             reloadApps(client)
@@ -586,8 +590,8 @@ class GotifyRepository(
     /**
      * 手动排序（长按拖拽）：按给定 id 顺序重排。
      *
-     * 服务端的 `sortKey` 是字符串，列表按它升序排；默认值由服务端随机生成，
-     * 没法直接算中间值，所以把整张表的 sortKey 重编号成 0000、0001…
+     * 服务端的 `sortKey` 是 fractional indexing 键（顺序 = 字典序），没有「算中间值」的接口，
+     * 所以把整张表重编号成 a0、a1…（[SortKeys] 保证每个键都是服务端能解析的）。
      * 只写真的变了的那些（写完全量 reload 一次，保证与服务端一致）。
      */
     suspend fun reorderApplications(orderedIds: List<Long>): Result<Unit> = mutex.withLock {
@@ -602,41 +606,58 @@ class GotifyRepository(
         }
         val byId = serverApps.associateBy { it.id }
         val ordered = orderedIds.mapNotNull { byId[it] } +
-            serverApps.filter { it.id !in orderedIds }.sortedBy { it.sortKey }
+            serverApps.filter { it.id !in orderedIds }.sortedWith(compareBy({ it.sortKey }, { it.id }))
         if (ordered.size < 2) return@withLock Result.success(Unit)
-        val finalKeys = ordered.mapIndexed { position, app -> app.id to position.toString().padStart(4, '0') }
-            .toMap()
-        // 只改真正需要变的；一个都不变就不用碰服务器
-        val changes = ordered.filter { finalKeys[it.id] != it.sortKey }
-        if (changes.isEmpty()) return@withLock Result.success(Unit)
-        // 服务端 sort_key 有 (user_id, sort_key) 唯一索引，直接按目标顺序写会撞车
-        // （例如把 0000 写给原本排第二的应用时，0000 还在别人身上），
-        // 所以先全部改成互不相同的临时 key，再写最终 key。
-        val nonce = System.currentTimeMillis().toString(36)
         try {
-            changes.forEachIndexed { index, application ->
-                api.updateApplication(
-                    id = application.id,
-                    name = application.name,
-                    description = application.description,
-                    defaultPriority = application.defaultPriority,
-                    sortKey = "tmp-$nonce-$index"
-                )
-            }
-            changes.forEach { application ->
-                api.updateApplication(
-                    id = application.id,
-                    name = application.name,
-                    description = application.description,
-                    defaultPriority = application.defaultPriority,
-                    sortKey = finalKeys.getValue(application.id)
-                )
-            }
+            renumberSortKeys(api, ordered)
         } catch (e: Exception) {
             return@withLock Result.failure(e)
         }
         reloadApps(api)
         Result.success(Unit)
+    }
+
+    /**
+     * 修复历史遗留的非法 sortKey。
+     *
+     * `PUT /application/{id}` 的 sortKey 服务端**不校验**，旧版本写下的 `0000`、`tmp-…`
+     * 会被原样存进库；但 `POST /application` 会拿「最大的 sortKey」去解析，解析失败就是
+     * 整台服务器都建不了应用（500 `invalid order key head`）。这里按服务端同一种排序
+     * （sort_key, id）把整张表重编号成合法键，界面上的顺序不变。
+     */
+    private suspend fun repairSortKeysIfNeeded(
+        api: GotifyClient,
+        apps: List<GotifyApplication>
+    ): List<GotifyApplication> {
+        if (apps.isEmpty()) return apps
+        val broken = apps.count { !SortKeys.isValid(it.sortKey) }
+        if (broken == 0) return apps
+        FocusLog.trace("apps", "$broken 个应用的 sortKey 不合法，按现有顺序重编号")
+        return renumberSortKeys(api, apps.sortedWith(compareBy({ it.sortKey }, { it.id })))
+    }
+
+    /**
+     * 按给定顺序把整张表的 sortKey 重编号成 a0、a1…，返回带新键的列表。
+     *
+     * (user_id, sort_key) 是唯一索引，直接按目标顺序写会撞上「还没改掉」的旧键，
+     * 所以先用 [SortKeys.tempKeys] 挪到一组高位临时键，再写最终键。
+     */
+    private suspend fun renumberSortKeys(
+        api: GotifyClient,
+        ordered: List<GotifyApplication>
+    ): List<GotifyApplication> {
+        val keys = SortKeys.sequence(ordered.size)
+        val targets = ordered.mapIndexed { index, app -> app.id to keys[index] }.toMap()
+        val changes = ordered.filter { targets.getValue(it.id) != it.sortKey }
+        if (changes.isEmpty()) return ordered
+        val temps = SortKeys.tempKeys(changes.size)
+        changes.forEachIndexed { index, app ->
+            api.updateApplication(app.id, app.name, app.description, app.defaultPriority, temps[index])
+        }
+        changes.forEach { app ->
+            api.updateApplication(app.id, app.name, app.description, app.defaultPriority, targets.getValue(app.id))
+        }
+        return ordered.map { it.copy(sortKey = targets.getValue(it.id)) }
     }
 
     /** 服务器概览：合并 version / gotifyinfo / health 三个公开接口 */

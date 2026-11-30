@@ -1,13 +1,13 @@
 # 当前进度
 
-更新于 2026-11-30（Pulse 1.0.0）
+更新于 2026-11-30（Pulse 1.0.0 + 排序键修复）
 
 ## 状态
 
 Pulse 已经是一个可用的独立 Android Gotify 客户端：实时接收、全量缓存、消息/应用/设置三 tab、通知与验证码上岛、发布流水线都已实现。本轮完成了品牌与包名迁移（`io.github.melos.pulse`），代码、脚本、CI 与文档统一到新身份。
 
-- 主代码：31 个 Kotlin 文件 / 约 8600 行
-- 测试：112 个用例 / 1437 行（其中 5 个集成测试默认跳过）
+- 主代码：32 个 Kotlin 文件 / 约 8800 行
+- 测试：121 个用例 / 约 1650 行（其中 5 个集成测试默认跳过）
 - 资源：0 个布局 XML，约 125 行资源 XML
 - 生产依赖：Miuix、Compose、OkHttp、kotlinx-serialization、DataStore、commonmark-java、Coil
 
@@ -43,6 +43,31 @@ Pulse 已经是一个可用的独立 Android Gotify 客户端：实时接收、�
 - 双击当前 tab 或顶栏标题回到顶部（三个页面都接）
 - 顶栏右上角菜单用 `GlassTransformPopup`，从按钮本体展开/收回；不再用 `GlassPopup` 的边缘展开 + 自定义锚点
 
+### 应用排序键与 gotify 3.x 对齐（2026-11-30）
+
+- 线上故障：新建应用一律 `HTTP 500`。根因是拖拽排序把 `sortKey` 写成了 `0000`/`tmp-…`，
+  而 gotify 3.x 的 `POST /application` 会拿「最大 sortKey」调 `fracdex.KeyBetween`，
+  解析失败直接 500；`PUT` 侧不校验，所以坏键能一路写进库
+- 新增 `data/SortKeys.kt`：`rocicorp/fracdex` 的逐条移植（`between` / `sequence` / `tempKeys` / `isValid`），
+  用例直接抄服务端 `fracdex_test.go`
+- 排序改为写合法的 fracdex 键（`a0`、`a1`…），临时占位键也从高位 `z…` 序列生成
+- 新建应用前先自愈：发现非法键就按服务端同一排序（`sort_key, id`）整表重编号，顺序不变，
+  然后由客户端显式给出 `sortKey`（不再依赖服务端自动生成）
+- `GotifyError.Http` 带上服务端 `errorDescription`，报错从 `HTTP 500` 变成
+  `HTTP 500：invalid order key head: 0`
+- 线上部署实例的 9 个应用已按原顺序重编号为 `a0`…`a8`，新建恢复
+
+### 底部 tab 玻璃采样（2026-11-30）
+
+- 底部 tab 栏改为采样「外壳层」（`gotifyBackdrop(chromeBackdrop)` 包住 pager），
+  不再按 `pagerState.currentPage` 切页面的 backdrop：切页那一瞬磨砂内容会跳变（ADR-020）
+- 页面内的玻璃顶栏仍各自采样自己那页的层
+
+### 本地签名（2026-11-30）
+
+- `scripts/env.sh` 自动加载 `~/.pulse-signing/pulse-signing-env.sh`，debug 与 release 同签名，
+  可以直接覆盖安装已装过的包（ADR-021）；`apksigner verify` 显示 `CN=Pulse Release`
+
 ### 真机截图（2026-11-30）
 
 - `docs/screenshots/` 更新为 Xiaomi HyperOS 真机截图：通知列表与来源筛选、Markdown 详情（代码块/任务列表）、应用管理、设置、超级岛
@@ -52,15 +77,18 @@ Pulse 已经是一个可用的独立 Android Gotify 客户端：实时接收、�
 
 本轮已执行：
 
-- `scripts/test.sh`：112 个用例，107 通过，5 个集成测试跳过（未设 `GOTIFY_E2E`）
-- `scripts/build.sh`：debug APK 构建成功
-- `./gradlew build`：lint + 全变体 assemble 通过，产出 unsigned release APK（约 2.3MB）
+- `scripts/test.sh`：121 个用例，116 通过，5 个集成测试跳过（未设 `GOTIFY_E2E`）
+- `scripts/build.sh`：debug APK 构建成功，`apksigner verify` 显示 `CN=Pulse Release`
+- 排序键复现与验证（本地 gotify 3.1.1 容器）：键全为 `0001`…`0004` 时 `POST /application`
+  返回 `500 invalid order key head: 0`；改成 `a0`…`a3` 后新建成功并拿到 `a4`
+- 显式 `sortKey` 链路（客户端现在的行为）：`POST /application {"name":…,"sortKey":"a5"}`
+  返回 200 且 `sortKey=a5`
 
 未执行：
 
 - `scripts/e2e.sh`（需要本地或远端 Gotify 3.x 服务端）
 - 长时间保活/Doze 等运行时验证（界面截图已由真机补充）
-- release 签名链路复跑（CI Secrets 未在本地）
+- 本机没有装模拟器镜像（`android-sdk/emulator` 缺失），界面改动只能靠真机确认
 
 > 如果上面的命令结果与本节不一致，以实际输出为准，并更新本节。
 
@@ -82,12 +110,14 @@ Pulse 已经是一个可用的独立 Android Gotify 客户端：实时接收、�
 - pager 滑动手感、玻璃弹层动画、拖动排序手感（静态观感已由真机截图覆盖）
 - SQLite 冷启动首屏与全库搜索耗时
 - 通知渠道声音/震动与 Android 16 Live Update；小米焦点通知/超级岛已由真机截图确认
+- 点 tab 切页时底部胶囊的磨砂内容是否还会跳变（ADR-020 的改动未在真机上确认）
 - 低版本（API 26-32）的普通顶栏回退路径
 - release 包 R8 后的实际运行与 `mapping.txt` 还原
 
 ## 下一步
 
-1. 真机验证 Doze 下的保活、开机自启与通知到达；必要时再评估 `setExactAndAllowWhileIdle`
+1. 真机确认底部 tab 磨砂不再跳变；若仍有问题，回退方向是把 tab 栏的 `backdrop` 置空（退化纯色）而不是回到按页切换
+2. 真机验证 Doze 下的保活、开机自启与通知到达；必要时再评估 `setExactAndAllowWhileIdle`
 2. 检查新图标在启动器、主题图标与通知栏中的实际显示
 3. 验证 `v1.0.0` Release 与 `continuous` Pre-release 的下载、签名与安装，确认 tag 发布流程
 

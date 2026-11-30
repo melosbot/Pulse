@@ -281,7 +281,7 @@ Miuix 0.9.5-rc02 的 AAR 声明 `minCompileSdk=37`、`minCompileMinorSdk=2`，�
 ### Consequences
 
 - 新增玻璃组件时先确认它在 backdrop 外面
-- 每个 pager 页各自持有一份 `LayerBackdrop`
+- 每个 pager 页各自持有一份 `LayerBackdrop`；固定 chrome（底部 tab 栏）采样单独的外壳层，见 ADR-020
 - 低版本没有模糊，这是可接受的降级
 
 ---
@@ -318,6 +318,7 @@ Miuix 0.9.5-rc02 的 AAR 声明 `minCompileSdk=37`、`minCompileMinorSdk=2`，�
 - 编辑、换头像不会重置 Token；服务端回包里的 Token 是公钥形式，丢弃不用
 - 轮换 Token 必须先二次确认：Gotify 没有重新生成接口，实现是“新建同名应用 + 删旧应用”，appid 会变
 - 排序前先取服务端全量应用列表，用临时 key 腾位，再写最终 key
+- `sortKey` 的具体格式与自愈规则见 ADR-019（必须是 fracdex 合法键）
 - 客户端 Token 无法删除应用（需要 elevation），UI 不做假删除
 
 ### Rationale
@@ -342,7 +343,7 @@ Miuix 0.9.5-rc02 的 AAR 声明 `minCompileSdk=37`、`minCompileMinorSdk=2`，�
 - release 构建开启 R8（裁剪 + 优化 + 混淆 + 资源裁剪），自定义规则只保留必要 attributes
 - 版本名来自 `v*` tag，`versionCode` 取提交时间戳；签名 keystore 与凭据来自 GitHub Secrets
 - 发布物同时上传 APK 与 `mapping-<版本>.txt`
-- 本地签名通过 `PULSE_KEYSTORE` / `PULSE_KEY_ALIAS` 等环境变量注入
+- 本地签名通过 `PULSE_KEYSTORE` / `PULSE_KEY_ALIAS` 等环境变量注入；本机 debug 包也走同一套签名，见 ADR-021
 
 ### Rationale
 
@@ -449,3 +450,83 @@ Gotify 是自托管工具，用户对隐私的预期很高。诊断日志对排�
 - `continuous` 是滚动通道，tag 和资产会被下一次 `main` 构建替换，不适合引用为长期版本
 - Pre-release 不进入 GitHub 的 latest release；正式版本必须打 `v*` tag
 - `continuous` 的 mapping 只在 Actions Artifacts 中保留，不在 Release 资产里重复占用空间
+
+---
+
+## ADR-019：应用 `sortKey` 必须与 gotify 3.x 的 fracdex 对齐
+
+- Status: Accepted
+- Date: 2026-11-30
+
+### Decision
+
+- 客户端写 `sortKey` 时只使用 `data/SortKeys.kt`（`rocicorp/fracdex` 的逐条移植，CC0-1.0）：`between(a, b)` 求中间键，`sequence(n)` 生成整表递增键，`tempKeys(n)` 生成高位临时键
+- 新建应用时客户端**显式**给出 `sortKey`（`POST /application` 接受该字段），不再让服务端自己算
+- 新建前如果发现表里存在非法 `sortKey`（旧版本写下的 `0000`、`tmp-…`），按服务端同一排序（`sort_key, id`）重编号成 `a0、a1…`，顺序不变，然后继续本次新建
+- 排序仍然两段式（先临时键、再最终键），因为 `(user_id, sort_key)` 有唯一索引
+
+### Rationale
+
+gotify 3.x 的 `sortKey` 是 fractional indexing 键：整数部分长度由首字符决定（`a`→2 位、`b`→3 位……），后接 base62 小数位，顺序就是字典序。
+
+- `POST /application` 不带 `sortKey` 时，服务端取「当前最大的 sortKey」再调 `fracdex.KeyBetween(max, "")`。最大键解析失败直接 500（`invalid order key head: 0`），**整台服务器都建不了应用**，而且报错信息只在服务端日志/响应体里
+- `PUT /application/{id}` 的 `sortKey` 服务端**不校验**，写什么都在 200 里默默接受。于是旧实现写下的 `0000`、`tmp-<nonce>-<i>` 全部入库，直到下一次新建应用才炸
+
+旧实现（`position.toString().padStart(4, '0')`）看起来「顺序对了」，实际上把服务端的建应用接口彻底卡死；2026-11-30 线上实例即为此故障（9 个应用全是 `0000`…`0008`）。
+
+### Consequences
+
+- 键格式是跨端契约，改排序实现前先跑 `SortKeysTest`（用例直接抄服务端 `fracdex_test.go`）
+- 客户端不再依赖服务端的自动键生成，历史坏键也不会再阻断新建
+- 服务端返回 500 时，`GotifyError.Http` 带出 `errorDescription` 原文，不再只有 `HTTP 500`
+
+---
+
+## ADR-020：固定 chrome 采样外壳层，页面各自采样自己那层
+
+- Status: Accepted
+- Date: 2026-11-30
+
+### Decision
+
+- 三个 pager 页各自持有 `LayerBackdrop`（页面内的玻璃顶栏用），保持 ADR-011 的边界
+- 底部玻璃 tab 栏是固定在屏幕上的 chrome，单独采样**外壳层**：一个 `Modifier.gotifyBackdrop` 包住 `HorizontalPager` 的录制层，与页面层互不共用
+- 玻璃 tab 栏仍在 `Scaffold` 的 `bottomBar` 槽位，即外壳层的兄弟，不进入任何录制子树
+
+### Rationale
+
+翻页时两页同时在场上，任何一页自己的录制层都只含半屏真实内容，且该层整体在平移：
+
+- 采样哪一页，胶囊里的磨砂就只有那一页的内容，换层的一瞬会跳变
+- 换 `Backdrop` 实例会让 `drawBackdrop` 节点重建效果链（`invalidateDrawCache`），丢失降采样的底图，胶囊会闪一帧
+
+外壳层记录的是屏幕坐标下的画面，与「哪一页在前台」无关，翻页过程中内容连续，实例也永远不变。
+
+### Consequences
+
+- 多一帧全屏录制（只在 API 33+ 玻璃路径上；低版本 `gotifyBackdrop` 是 no-op，无成本）
+- 新增固定 chrome（例如未来把 tab 栏换成侧边轨）时复用同一个外壳层，不要回到「按页切换 backdrop」
+- 页面内的玻璃顶栏仍然只能采样自己那页的层，否则会把自己的渲染结果录进去
+
+---
+
+## ADR-021：本地 debug 包也用正式签名
+
+- Status: Accepted
+- Date: 2026-11-30
+
+### Decision
+
+- `scripts/env.sh` 在 `PULSE_KEYSTORE` 未设置时自动加载 `~/.pulse-signing/pulse-signing-env.sh`（不存在则跳过，仓库里不放任何凭据）
+- `build.gradle.kts` 在拿到 keystore 时，把 `debug` 与 `release` 都指向同一个 `signingConfig`
+- 拿不到 keystore 时保持默认行为：debug 用 debug keystore、release 不签名
+
+### Rationale
+
+Android 只允许签名相同的 APK 覆盖安装。之前本地 debug 包用 debug keystore，装过 Release 或 CI 包的设备必须先卸载才能装开发包，本地数据（服务器地址、Token、缓存）一起丢。
+
+### Consequences
+
+- 本机能直接 `scripts/install.sh` 覆盖已安装的 Pulse
+- 机器上不能有第二份同名 keystore；换机器要重新放 `~/.pulse-signing/`
+- `apksigner verify --print-certs` 的输出应当始终是 `CN=Pulse Release`（排查签名不符时先看这个）

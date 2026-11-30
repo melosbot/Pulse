@@ -14,3 +14,15 @@ export ANDROID_SDK_ROOT="$ANDROID_HOME"
 export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
 
 unset HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy
+
+# 本机签名（可选）：存在就带上，让 debug 包也用正式签名，能直接覆盖安装已有安装。
+# 文件不在仓库里；CI 从 Secrets 注入同名变量。
+if [ -z "${PULSE_KEYSTORE:-}" ]; then
+    for candidate in "$HOME/.pulse-signing/pulse-signing-env.sh" "/home/debian/.pulse-signing/pulse-signing-env.sh"; do
+        if [ -f "$candidate" ]; then
+            # shellcheck disable=SC1090
+            . "$candidate"
+            break
+        fi
+    done
+fi

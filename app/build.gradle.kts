@@ -7,7 +7,9 @@ plugins {
 }
 
 // 版本与签名由环境变量注入，CI 发布时从 tag 与 Secrets 取值（见 ADR-014）。
-// 本地不设这些变量时走下面的默认值，release 包不签名。
+// 本机通过 scripts/env.sh 自动引入 ~/.pulse-signing/pulse-signing-env.sh，
+// 所以 debug 与 release 用同一套签名，可以直接覆盖安装已装过的包。
+// 不设这些变量时 debug 走默认 debug keystore、release 包不签名。
 val releaseKeystore: String? = System.getenv("PULSE_KEYSTORE")
 
 android {
@@ -42,6 +44,13 @@ android {
     }
 
     buildTypes {
+        debug {
+            // 本机开发包也用正式签名：签名不同的 APK 不能覆盖安装，
+            // 否则每次装 debug 包都要先卸载（本地数据一起没）。
+            if (releaseKeystore != null) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
         release {
             // R8：裁剪 + 优化 + 混淆 + 资源裁剪。Compose/Miuix/Coil/OkHttp/kotlinx-serialization
             // 都自带 consumer rules；本项目自己需要保留的只有 manifest 里的组件（AGP 自动处理）

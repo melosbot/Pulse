@@ -28,6 +28,7 @@ import io.github.melos.pulse.notify.FocusLog
 import io.github.melos.pulse.ui.components.GotifyTabBar
 import io.github.melos.pulse.ui.components.HomeTab
 import io.github.melos.pulse.ui.components.LocalIsTopRoute
+import io.github.melos.pulse.ui.components.gotifyBackdrop
 import io.github.melos.pulse.ui.components.rememberGotifyBackdrop
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -40,8 +41,9 @@ import top.yukonga.miuix.kmp.basic.Scaffold
  * pager，tab 点击改 pager 的页，不进返回栈）。顶栏仍由各页自己的 Scaffold 提供，
  * 这样通知页的多选态、应用页的 FAB、设置页的底部动作都不会互相干扰。
  *
- * backdrop 在外壳创建、背后只包一层内容 Box：玻璃顶栏与玻璃 tab 栏都采样同一层，
- * 且都必须画在这层**外面**（玻璃不能出现在自己的录制子树里，否则真机会崩）。
+ * backdrop 分两层：每页一份（页面内的玻璃顶栏采样自己那层，层跟着页面平移），
+ * 外壳再包一层包住 pager（底部玻璃 tab 栏采样这层，看到的是屏幕坐标下的连续画面）。
+ * 所有玻璃面都必须画在对应录制层**外面**（玻璃不能出现在自己的录制子树里，否则真机会崩）。
  */
 @Composable
 fun GotifyHome(
@@ -101,14 +103,17 @@ fun GotifyHome(
     }
 
 
-    // 每页一份 backdrop（LayerBackdrop 底层只有一层 GraphicsLayer，滑动时两页同时在场上）。
-    // 外壳持有它们，是为了让 tab 栏能采样「当前页」的录制层——栏后面的内容是真的被模糊，
-    // 而不是退回半透明填充
+    // 每页一份 backdrop：页面内的玻璃顶栏采样自己那一层，翻页时层跟着页面走
+    // （LayerBackdrop 底层只有一层 GraphicsLayer，三页共用会互相覆盖）。
     val pageBackdrops = listOf(
         rememberGotifyBackdrop(),
         rememberGotifyBackdrop(),
         rememberGotifyBackdrop()
     )
+    // 底部 tab 栏是固定在屏幕上的 chrome，必须采样「屏幕坐标下的画面」：
+    // 翻页时两页同时在场上，任何一页自己的层都只含半屏真内容，而且换层那一瞬
+    // 玻璃会重新初始化效果链，胶囊会闪一下。所以单独录制一层包住 pager 给栏用。
+    val chromeBackdrop = rememberGotifyBackdrop()
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -127,7 +132,7 @@ fun GotifyHome(
                         lastTabTapAt = now
                     }
                 },
-                backdrop = pageBackdrops.getOrNull(pagerState.currentPage)
+                backdrop = chromeBackdrop
             )
         },
         // 顶栏与状态栏内边距交给每个页自己的 Scaffold，这里只负责让出底部 tab 栏
@@ -141,64 +146,66 @@ fun GotifyHome(
             // 页面内容铺满整屏（含 tab 栏后面），玻璃胶囊才有东西可采样；
             // 底部的安全距离通过 bottomInset 交给各页自己加在滚动内容末尾
             val bottomInset = innerPadding.calculateBottomPadding()
-            HorizontalPager(
-                state = pagerState,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .consumeWindowInsets(innerPadding),
-                // 页与页之间没有循环滚动，横向回弹交给页面纵向列表自己处理
-                overscrollEffect = null,
-                // 相邻页保活：滑动更顺，切回来时滚动位置/草稿还在（每页各有 backdrop，互不覆盖）
-                beyondViewportPageCount = 1
-            ) { page ->
-                val pageBackdrop = pageBackdrops[page]
-                when (HomeTab.entries[page]) {
-                    HomeTab.Notifications -> NotificationsScreen(
-                        state = state,
-                        backdrop = pageBackdrop,
-                        scrollToTopSignal = scrollTopSignal,
-                        onRequestScrollTop = { scrollTopSignal++ },
-                        bottomInset = bottomInset,
-                        onSelect = onSelect,
-                        onOpenSettings = { select(HomeTab.Settings) },
-                        onMarkAllRead = onMarkAllRead,
-                        onDelete = onDelete,
-                        onDeleteMany = onDeleteMany,
-                        onRefresh = onRefresh,
-                        onQueryChange = onMessageQuery,
-                        onFilterChange = onMessageFilter,
-                        onLoadMore = onLoadMoreMessages
-                    )
+            Box(modifier = Modifier.fillMaxSize().gotifyBackdrop(chromeBackdrop)) {
+                HorizontalPager(
+                    state = pagerState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .consumeWindowInsets(innerPadding),
+                    // 页与页之间没有循环滚动，横向回弹交给页面纵向列表自己处理
+                    overscrollEffect = null,
+                    // 相邻页保活：滑动更顺，切回来时滚动位置/草稿还在（每页各有 backdrop，互不覆盖）
+                    beyondViewportPageCount = 1
+                ) { page ->
+                    val pageBackdrop = pageBackdrops[page]
+                    when (HomeTab.entries[page]) {
+                        HomeTab.Notifications -> NotificationsScreen(
+                            state = state,
+                            backdrop = pageBackdrop,
+                            scrollToTopSignal = scrollTopSignal,
+                            onRequestScrollTop = { scrollTopSignal++ },
+                            bottomInset = bottomInset,
+                            onSelect = onSelect,
+                            onOpenSettings = { select(HomeTab.Settings) },
+                            onMarkAllRead = onMarkAllRead,
+                            onDelete = onDelete,
+                            onDeleteMany = onDeleteMany,
+                            onRefresh = onRefresh,
+                            onQueryChange = onMessageQuery,
+                            onFilterChange = onMessageFilter,
+                            onLoadMore = onLoadMoreMessages
+                        )
 
-                    HomeTab.Applications -> ApplicationsScreen(
-                        state = state,
-                        backdrop = pageBackdrop,
-                        scrollToTopSignal = scrollTopSignal,
-                        onRequestScrollTop = { scrollTopSignal++ },
-                        bottomInset = bottomInset,
-                        onMessage = onMessage,
-                        onRefresh = onRefresh,
-                        onCreate = onCreateApplication,
-                        onUpdate = onUpdateApplication,
-                        onReorder = onReorderApplications,
-                        onUploadImage = onUploadApplicationImage,
-                        onClearMessages = onClearApplicationMessages,
-                    )
+                        HomeTab.Applications -> ApplicationsScreen(
+                            state = state,
+                            backdrop = pageBackdrop,
+                            scrollToTopSignal = scrollTopSignal,
+                            onRequestScrollTop = { scrollTopSignal++ },
+                            bottomInset = bottomInset,
+                            onMessage = onMessage,
+                            onRefresh = onRefresh,
+                            onCreate = onCreateApplication,
+                            onUpdate = onUpdateApplication,
+                            onReorder = onReorderApplications,
+                            onUploadImage = onUploadApplicationImage,
+                            onClearMessages = onClearApplicationMessages,
+                        )
 
-                    HomeTab.Settings -> SettingsScreen(
-                        state = state,
-                        backdrop = pageBackdrop,
-                        scrollToTopSignal = scrollTopSignal,
-                        onRequestScrollTop = { scrollTopSignal++ },
-                        bottomInset = bottomInset,
-                        onSave = onSave,
-                        onExport = onExport,
-                        onClearAllMessages = onClearAllMessages,
-                        onLoadServerInfo = onLoadServerInfo,
-                        onSendTest = onSendTest,
-                        onTestConnection = onTestConnection,
-                        onMessage = onMessage
-                    )
+                        HomeTab.Settings -> SettingsScreen(
+                            state = state,
+                            backdrop = pageBackdrop,
+                            scrollToTopSignal = scrollTopSignal,
+                            onRequestScrollTop = { scrollTopSignal++ },
+                            bottomInset = bottomInset,
+                            onSave = onSave,
+                            onExport = onExport,
+                            onClearAllMessages = onClearAllMessages,
+                            onLoadServerInfo = onLoadServerInfo,
+                            onSendTest = onSendTest,
+                            onTestConnection = onTestConnection,
+                            onMessage = onMessage
+                        )
+                    }
                 }
             }
         }

@@ -85,7 +85,8 @@ Pulse 已经是一个可用的独立 Android Gotify 客户端：实时接收、�
 本轮已执行：
 
 - `scripts/test.sh`：122 个用例，117 通过，5 个集成测试跳过（未设 `GOTIFY_E2E`）；新增应用消息 endpoint 分页请求用例
-- `scripts/build.sh`：debug APK 构建成功（`app/build/outputs/apk/debug/app-debug.apk`，22 MB）
+- `scripts/build.sh`：debug APK 构建成功（`app/build/outputs/apk/debug/app-debug.apk`，22 MB）；`scripts/build.sh build --stacktrace` 完整构建通过（debug/release、lint、单测）
+- 修复 CI lint 报错：应用消息页改用配置感知的 `LocalResources.current`，不再通过 `LocalContext.getString()` 读取资源
 - 排序键复现与验证（本地 gotify 3.1.1 容器）：键全为 `0001`…`0004` 时 `POST /application`
   返回 `500 invalid order key head: 0`；改成 `a0`…`a3` 后新建成功并拿到 `a4`
 - 显式 `sortKey` 链路（客户端现在的行为）：`POST /application {"name":…,"sortKey":"a5"}`

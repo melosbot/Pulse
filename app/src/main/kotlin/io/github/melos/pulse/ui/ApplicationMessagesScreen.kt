@@ -20,10 +20,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.melos.pulse.R
@@ -70,7 +71,7 @@ fun ApplicationMessagesScreen(
     onClearMessages: suspend (Long) -> Result<Unit>,
     onMessage: (String) -> Unit
 ) {
-    val context = LocalContext.current
+    val resources by rememberUpdatedState(LocalResources.current)
     val appName = state.appName(appId)
     val scrollBehavior = MiuixScrollBehavior()
     val listState = rememberLazyListState()
@@ -108,15 +109,15 @@ fun ApplicationMessagesScreen(
                     nextSince = page.nextSince
                     hasMore = page.hasMore
                     loadWarning = page.warning?.let {
-                        context.getString(R.string.application_messages_load_failed_detail, it)
+                        resources.getString(R.string.application_messages_load_failed_detail, it)
                     }
                     if (reset) listState.scrollToItem(0)
                 }
                 .onFailure { error ->
                     loadError = error.message
                         ?.takeIf(String::isNotBlank)
-                        ?.let { context.getString(R.string.application_messages_load_failed_detail, it) }
-                        ?: context.getString(R.string.application_messages_load_failed)
+                        ?.let { resources.getString(R.string.application_messages_load_failed_detail, it) }
+                        ?: resources.getString(R.string.application_messages_load_failed)
                     if (reset) hasMore = false
                 }
         } catch (e: CancellationException) {
@@ -124,8 +125,8 @@ fun ApplicationMessagesScreen(
         } catch (e: Exception) {
             loadError = e.message
                 ?.takeIf(String::isNotBlank)
-                ?.let { context.getString(R.string.application_messages_load_failed_detail, it) }
-                ?: context.getString(R.string.application_messages_load_failed)
+                ?.let { resources.getString(R.string.application_messages_load_failed_detail, it) }
+                ?: resources.getString(R.string.application_messages_load_failed)
             if (reset) hasMore = false
         } finally {
             loading = false
@@ -326,13 +327,13 @@ fun ApplicationMessagesScreen(
                                         loadError = null
                                         loadWarning = null
                                         dialogVisible = false
-                                        onMessage(context.getString(R.string.clear_application_messages_success))
+                                        onMessage(resources.getString(R.string.clear_application_messages_success))
                                     }
                                     .onFailure { error ->
                                         onMessage(
-                                            context.getString(
+                                            resources.getString(
                                                 R.string.clear_application_messages_failure,
-                                                error.message ?: context.getString(R.string.unknown_error)
+                                                error.message ?: resources.getString(R.string.unknown_error)
                                             )
                                         )
                                     }

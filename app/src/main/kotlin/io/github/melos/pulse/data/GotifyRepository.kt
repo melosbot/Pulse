@@ -9,12 +9,14 @@ import io.github.melos.pulse.notify.FocusLog
 import io.github.melos.pulse.notify.NotificationService
 import java.time.LocalTime
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 sealed interface ConnectionState {
     data object Checking : ConnectionState
@@ -102,6 +104,7 @@ class GotifyRepository(
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()
 
+    @Volatile
     private var client: GotifyClient? = null
     private var lastIdentity: String? = null
 
@@ -364,29 +367,80 @@ class GotifyRepository(
         }
     }
 
-    /** 按应用分页读取消息；在线时以服务器分页为准并写入本地缓存，离线时退回缓存页。 */
+    /**
+     * 立即从本地 SQLite 读取指定应用的一页缓存消息（不发网络、不排队等网络锁），
+     * 供应用消息页首屏秒开与离线翻页使用。
+     */
+    suspend fun cachedApplicationMessages(
+        appId: Long,
+        since: Long? = null,
+        limit: Int = PAGE_SIZE
+    ): ApplicationMessagePage = withContext(Dispatchers.IO) {
+        val page = cachedApplicationMessagePage(appId, since, limit)
+        page.copy(hasMore = page.hasMore || (client != null && page.messages.isNotEmpty()))
+    }
+
+    /**
+     * 按应用分页读取消息（SQLite 优先 + 后台增量同步）：
+     * - 首屏同步（`since == null`）：在 `mutex` 之外向服务器增量补拉最新消息（最多回翻 3 页以填平
+     *   与本地最大 id 之间的空洞），入库后再回读本地第一页；网络失败时保留已有缓存。
+     * - 往更旧翻页（`since != null`）：先查 SQLite，有本地数据直接秒返回；本地翻空才请求服务器补拉。
+     */
     suspend fun applicationMessagePage(
         appId: Long,
         since: Long?,
         limit: Int = PAGE_SIZE
-    ): Result<ApplicationMessagePage> = mutex.withLock {
-        val cached = cachedApplicationMessagePage(appId, since, limit)
-        val api = client ?: return@withLock Result.success(cached)
-        try {
-            val response = api.applicationMessages(appId = appId, limit = limit, since = since)
-            messageDao.insertAll(response.messages)
-            totalMessages = messageDao.count()
-            messageAppIds = messageDao.appIds()
-            publish()
+    ): Result<ApplicationMessagePage> {
+        val cached = withContext(Dispatchers.IO) {
+            cachedApplicationMessagePage(appId, since, limit)
+        }
+        val api = client ?: return Result.success(cached)
 
-            val nextSince = response.paging.since ?: response.messages.lastOrNull()?.id
-            Result.success(
-                ApplicationMessagePage(
-                    messages = response.messages,
-                    nextSince = nextSince,
-                    hasMore = response.messages.size >= limit && nextSince != since
-                )
-            )
+        // 翻更旧页时优先消费本地 SQLite 缓存，库里翻到底再向服务器补拉
+        if (since != null && cached.messages.isNotEmpty()) {
+            return Result.success(cached.copy(hasMore = cached.hasMore || true))
+        }
+
+        val localMaxId = if (since == null) cached.messages.firstOrNull()?.id ?: 0L else 0L
+        return try {
+            val fetched = mutableListOf<GotifyMessage>()
+            var cursor = since
+            var serverHasMore = false
+            val maxPages = if (since == null && localMaxId > 0L) APP_SYNC_MAX_PAGES else 1
+            for (pageIndex in 0 until maxPages) {
+                val response = api.applicationMessages(appId = appId, limit = limit, since = cursor)
+                fetched += response.messages
+                val nextCursor = response.paging.since ?: response.messages.lastOrNull()?.id
+                serverHasMore = response.messages.size >= limit && nextCursor != null && nextCursor != cursor
+                if (!serverHasMore) break
+                val oldestFetched = response.messages.lastOrNull()?.id ?: break
+                if (since == null && localMaxId > 0L && oldestFetched <= localMaxId) break
+                cursor = nextCursor
+            }
+
+            val resultPage = mutex.withLock {
+                if (client !== api) {
+                    return@withLock cachedApplicationMessagePage(appId, since, limit)
+                }
+                if (fetched.isNotEmpty()) {
+                    messageDao.insertAll(fetched)
+                    totalMessages = messageDao.count()
+                    messageAppIds = messageDao.appIds()
+                    publish()
+                }
+                if (since == null) {
+                    val refreshed = cachedApplicationMessagePage(appId, null, limit)
+                    refreshed.copy(hasMore = refreshed.hasMore || serverHasMore)
+                } else {
+                    val nextSince = fetched.lastOrNull()?.id
+                    ApplicationMessagePage(
+                        messages = fetched,
+                        nextSince = nextSince,
+                        hasMore = serverHasMore
+                    )
+                }
+            }
+            Result.success(resultPage)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -574,6 +628,9 @@ class GotifyRepository(
     private companion object {
         /** 一次滑动的分页大小 */
         const val PAGE_SIZE = 50
+
+        /** 应用消息首屏增量同步最多回翻的页数，避免久未打开时拉取过多历史阻塞 */
+        const val APP_SYNC_MAX_PAGES = 3
 
         /** 水位线以上单独读过的 id 最多记这么多 */
         const val MAX_READ_IDS = 200

@@ -59,7 +59,7 @@ private sealed interface ApplicationMessagesDialog {
     data object Clear : ApplicationMessagesDialog
 }
 
-/** 二级页：走 Gotify 的应用消息分页接口，列表不会影响通知 tab 的筛选状态。 */
+/** 二级页：SQLite 首屏秒开 + 后台增量同步，列表不会影响通知 tab 的筛选状态。 */
 @Composable
 fun ApplicationMessagesScreen(
     state: UiState,
@@ -67,6 +67,7 @@ fun ApplicationMessagesScreen(
     backdrop: LayerBackdrop?,
     onBack: () -> Unit,
     onSelect: (GotifyMessage) -> Unit,
+    onLoadCachedPage: suspend (Long, Long?, Int) -> ApplicationMessagePage,
     onLoadPage: suspend (Long, Long?, Int) -> Result<ApplicationMessagePage>,
     onClearMessages: suspend (Long) -> Result<Unit>,
     onMessage: (String) -> Unit
@@ -81,6 +82,7 @@ fun ApplicationMessagesScreen(
     var nextSince by remember(appId) { mutableStateOf<Long?>(null) }
     var hasMore by remember(appId) { mutableStateOf(false) }
     var loading by remember(appId) { mutableStateOf(false) }
+    var loadingOlder by remember(appId) { mutableStateOf(false) }
     var initialLoadCompleted by remember(appId) { mutableStateOf(false) }
     var refreshing by remember(appId) { mutableStateOf(false) }
     var loadError by remember(appId) { mutableStateOf<String?>(null) }
@@ -92,33 +94,49 @@ fun ApplicationMessagesScreen(
     val openClearDialog = { activeDialog = ApplicationMessagesDialog.Clear; dialogVisible = true }
     val closeDialog = { if (!clearing) dialogVisible = false }
 
-    suspend fun loadPage(reset: Boolean, force: Boolean = false) {
+    suspend fun loadPage(
+        reset: Boolean,
+        force: Boolean = false,
+        replaceExisting: Boolean = false
+    ) {
         if (loading || (!reset && !hasMore && !force)) return
         val cursor = if (reset) null else nextSince
         loading = true
+        if (!reset) loadingOlder = true
         loadError = null
         loadWarning = null
         try {
             onLoadPage(appId, cursor, APPLICATION_MESSAGES_PAGE_SIZE)
                 .onSuccess { page ->
-                    messages = if (reset) {
+                    val merged = if (replaceExisting || messages.isEmpty()) {
                         page.messages
                     } else {
-                        (messages + page.messages).distinctBy { it.id }.sortedByDescending { it.id }
+                        (page.messages + messages).distinctBy { it.id }.sortedByDescending { it.id }
                     }
-                    nextSince = page.nextSince
-                    hasMore = page.hasMore
+                    messages = merged
+                    nextSince = if (replaceExisting || !reset) {
+                        page.nextSince ?: merged.lastOrNull()?.id
+                    } else {
+                        merged.lastOrNull()?.id
+                    }
+                    hasMore = if (reset && !replaceExisting && merged.size > page.messages.size) {
+                        hasMore || page.hasMore
+                    } else {
+                        page.hasMore
+                    }
                     loadWarning = page.warning?.let {
                         resources.getString(R.string.application_messages_load_failed_detail, it)
                     }
-                    if (reset) listState.scrollToItem(0)
+                    if (replaceExisting || (reset && listState.firstVisibleItemIndex == 0)) {
+                        listState.scrollToItem(0)
+                    }
                 }
                 .onFailure { error ->
                     loadError = error.message
                         ?.takeIf(String::isNotBlank)
                         ?.let { resources.getString(R.string.application_messages_load_failed_detail, it) }
                         ?: resources.getString(R.string.application_messages_load_failed)
-                    if (reset) hasMore = false
+                    if (reset && messages.isEmpty()) hasMore = false
                 }
         } catch (e: CancellationException) {
             throw e
@@ -127,15 +145,25 @@ fun ApplicationMessagesScreen(
                 ?.takeIf(String::isNotBlank)
                 ?.let { resources.getString(R.string.application_messages_load_failed_detail, it) }
                 ?: resources.getString(R.string.application_messages_load_failed)
-            if (reset) hasMore = false
+            if (reset && messages.isEmpty()) hasMore = false
         } finally {
             loading = false
+            loadingOlder = false
         }
     }
 
     LaunchedEffect(appId) {
         try {
-            loadPage(reset = true)
+            // 1. 先读 SQLite 缓存首屏秒开，无需转圈等网络
+            val cached = onLoadCachedPage(appId, null, APPLICATION_MESSAGES_PAGE_SIZE)
+            if (cached.messages.isNotEmpty()) {
+                messages = cached.messages
+                nextSince = cached.nextSince
+                hasMore = cached.hasMore
+                initialLoadCompleted = true
+            }
+            // 2. 后台增量同步线上最新消息并写回 SQLite
+            loadPage(reset = true, replaceExisting = false)
         } finally {
             initialLoadCompleted = true
         }
@@ -157,7 +185,7 @@ fun ApplicationMessagesScreen(
             scope.launch {
                 refreshing = true
                 try {
-                    loadPage(reset = true, force = true)
+                    loadPage(reset = true, force = true, replaceExisting = true)
                 } finally {
                     refreshing = false
                 }
@@ -289,7 +317,7 @@ fun ApplicationMessagesScreen(
                                         .padding(vertical = 12.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    if (loading) {
+                                    if (loadingOlder) {
                                         CircularProgressIndicator(size = 20.dp, strokeWidth = 2.dp)
                                     }
                                 }

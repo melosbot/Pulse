@@ -46,7 +46,7 @@ Pulse 已经是一个可用的独立 Android Gotify 客户端：实时接收、�
 ### 应用消息列表（2026-12-01）
 
 - 应用卡片头像可直接点击选择新图片；原头像上传按钮改为 ListView 消息入口
-- 新增 `Route.ApplicationMessages(appId)`，调用 Gotify `GET /application/{id}/message` 分页，消息写入 SQLite，离线时使用本地缓存
+- 新增 `Route.ApplicationMessages(appId)`，改为 SQLite 首屏秒开 + 后台增量同步（`cachedApplicationMessages` + `applicationMessagePage` 在 `mutex` 外请求并回填增量，翻更旧页优先消费本地缓存再向服务器补拉）
 - 消息页右上角 Delete 经确认后服务器优先清空该应用消息；成功后删除本地缓存并取消对应系统通知，编辑弹窗不再提供清空操作
 - 消息详情可按 id 从 SQLite 回读，不依赖消息仍处于主内存窗口
 

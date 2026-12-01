@@ -277,6 +277,9 @@ class MainActivity : ComponentActivity() {
                                 if (backStack.lastOrNull() != detail) backStack.add(detail)
                                 scope.launch { app.repository.markRead(message.id) }
                             },
+                            onLoadCachedPage = { appId, since, limit ->
+                                app.repository.cachedApplicationMessages(appId, since, limit)
+                            },
                             onLoadPage = { appId, since, limit ->
                                 app.repository.applicationMessagePage(appId, since, limit)
                             },

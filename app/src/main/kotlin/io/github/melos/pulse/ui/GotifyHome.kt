@@ -67,7 +67,8 @@ fun GotifyHome(
     onUpdateApplication: suspend (Long, String, String, Int) -> Result<Unit>,
     onReorderApplications: suspend (List<Long>) -> Result<Unit>,
     onUploadApplicationImage: suspend (Long, android.net.Uri) -> Result<Unit>,
-    onOpenApplicationMessages: (Long) -> Unit
+    onOpenApplicationMessages: (Long) -> Unit,
+    onOpenThemeSettings: () -> Unit
 ) {
     var tab by rememberSaveable { mutableStateOf(HomeTab.Notifications) }
     // 双击底部 tab / 顶栏标题 → 当前页回到顶部（用一个自增信号，页面自己持有滚动状态）
@@ -198,6 +199,7 @@ fun GotifyHome(
                             onRequestScrollTop = { scrollTopSignal++ },
                             bottomInset = bottomInset,
                             onSave = onSave,
+                            onOpenThemeSettings = onOpenThemeSettings,
                             onExport = onExport,
                             onClearAllMessages = onClearAllMessages,
                             onLoadServerInfo = onLoadServerInfo,

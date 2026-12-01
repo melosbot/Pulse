@@ -1,6 +1,6 @@
 # 当前进度
 
-更新于 2026-12-01（Pulse 1.0.0 + 应用消息列表）
+更新于 2026-12-01（Pulse 1.5.0：设置页改版、主题设置与正文链接识别）
 
 ## 状态
 
@@ -50,6 +50,15 @@ Pulse 已经是一个可用的独立 Android Gotify 客户端：实时接收、�
 - 消息页右上角 Delete 经确认后服务器优先清空该应用消息；成功后删除本地缓存并取消对应系统通知，编辑弹窗不再提供清空操作
 - 消息详情可按 id 从 SQLite 回读，不依赖消息仍处于主内存窗口
 
+### 设置页改版（2026-12-01）
+
+- 所有设置分组卡片外统一加上 Miuix `SmallTitle`（服务器 / 通知 / 外观 / 数据 / 关于）
+- 服务器管理改为「服务器列表 + Miuix Glass Half BottomSheet 编辑器（顶栏左右关闭/确认玻璃按钮 + `GlassTextField` + `GlassCard` 测试连接 + 破坏性删除按钮）」：支持多服务器保存、点击切换、编辑测试连接与长按/弹层删除，兼容旧版单服务器配置自动迁移；选中项仅靠主色标题标识，去掉「当前」标记与版本号展示，右侧编辑按钮改为玻璃样式（`backdrop = null` 无采样环）
+- 复刻 `melox-music` 主题设置：新增 `Route.ThemeSettings`（`ThemeSettingsScreen`）含浅色/深色预览卡片、`跟随系统` 开关与 Android 12+ `动态取色`（Miuix Monet 模式）
+- 外观卡片新增「来源徽标」切换（`文字` / `图标`），消息列表（通知页与应用消息页）右上角支持切换为同等高度（`22.dp`）的应用图标
+- 通知设置精简并借鉴 `anand34577/gotify-plus`：声音与震动交给系统通知渠道调整；保留总开关、免打扰时段（含 Miuix `NumberPicker` 起止时间选择）、通知权限与渠道跳转、电池优化状态检测与系统跳转；焦点通知与超级岛合并为一行展示注册状态；点击「发送测试通知」直接返回桌面并在后台延迟发送含 6 位随机验证码的消息以便触发上岛，加入 `ON_RESUME` 自动刷新系统状态
+- 消息详情正文支持自动匹配可点击 URL（`UrlMatcher`）：纯文本与 Markdown 均支持中文/标点紧邻的 `http`/`https` 链接、含 `#` 路由与查询参数的长链接，以及无协议头域名短链（如 `dw.cup.com.cn/mhSOEH`、`szacq.cn/je5WS/`）
+
 ### 应用排序键与 gotify 3.x 对齐（2026-11-30）
 
 - 线上故障：新建应用一律 `HTTP 500`。根因是拖拽排序把 `sortKey` 写成了 `0000`/`tmp-…`，
@@ -84,26 +93,20 @@ Pulse 已经是一个可用的独立 Android Gotify 客户端：实时接收、�
 
 本轮已执行：
 
-- `scripts/test.sh`：122 个用例，117 通过，5 个集成测试跳过（未设 `GOTIFY_E2E`）；新增应用消息 endpoint 分页请求用例
-- `scripts/build.sh`：debug APK 构建成功（`app/build/outputs/apk/debug/app-debug.apk`，22 MB）；`scripts/build.sh build --stacktrace` 完整构建通过（debug/release、lint、单测）
-- 修复 CI lint 报错：应用消息页改用配置感知的 `LocalResources.current`，不再通过 `LocalContext.getString()` 读取资源
-- 排序键复现与验证（本地 gotify 3.1.1 容器）：键全为 `0001`…`0004` 时 `POST /application`
-  返回 `500 invalid order key head: 0`；改成 `a0`…`a3` 后新建成功并拿到 `a4`
-- 显式 `sortKey` 链路（客户端现在的行为）：`POST /application {"name":…,"sortKey":"a5"}`
-  返回 200 且 `sortKey=a5`
+- `scripts/test.sh`：全部 JVM 单元测试通过（新增 `SettingsLogicTest`，覆盖多服务器生命周期/迁移、免打扰时段、主题与动态取色模式解析、时间格式化；5 个集成测试因未设 `GOTIFY_E2E` 默认跳过）
+- `scripts/build.sh lintDebug`：debug APK 构建与 Android Lint 全部通过（`app/build/outputs/apk/debug/app-debug.apk`，22 MB）
 
 未执行：
 
 - `scripts/e2e.sh`（需要本地或远端 Gotify 3.x 服务端）
-- 长时间保活/Doze 等运行时验证（界面截图已由真机补充）
-- 本轮未做 UI 运行时交互验证：`adb devices -l` 无连接设备，需真机确认头像选择、消息分页/详情、清空与返回流程
+- 真机 UI 交互与运行时视觉验收（服务器切换/底部弹层、主题预览/动态取色、图标来源徽标、电池优化与免打扰时段通知）
 
 > 如果上面的命令结果与本节不一致，以实际输出为准，并更新本节。
 
 ## 已知限制
 
 - **只支持 Client Token 登录**：没有 OIDC、账号密码登录、mTLS、自签 CA 配置
-- **单服务器 / 单账号**：没有多服务器切换
+- **单活跃连接**：支持保存多个服务器配置并一键切换，但同一时刻只保持当前活跃服务器的 WebSocket 连接与本地缓存
 - **删除应用**：客户端 Token 下通常 403（需要 elevation），UI 引导去网页端；轮换 Token 是“新建同名应用 + 删旧应用”，appid 会变
 - **接口覆盖是客户端 Token 的子集**：`/user`、`/plugin` 与需要 elevation 的操作不做
 - **Markdown**：代码块没有语法高亮；HTML 去标签后按纯文本显示

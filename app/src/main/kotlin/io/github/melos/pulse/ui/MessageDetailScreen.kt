@@ -31,14 +31,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
+import io.github.melos.pulse.data.UrlMatcher
 import io.github.melos.pulse.data.VerificationCode
 import io.github.melos.pulse.model.GotifyApplication
 import io.github.melos.pulse.model.GotifyMessage
@@ -367,10 +377,11 @@ private fun AppAvatarSmall(app: GotifyApplication?, baseUrl: String?) {
     }
 }
 
-/** 正文：Markdown 全量渲染，纯文本按段落排版；超长只渲染前 MAX_BODY_CHARS */
+/** 正文：Markdown 全量渲染，纯文本自动匹配可点击 URL 并按段落排版；超长只渲染前 MAX_BODY_CHARS */
 @Composable
 private fun MessageBody(message: GotifyMessage, baseUrl: String?) {
     val scheme = MiuixTheme.colorScheme
+    val uriHandler = LocalUriHandler.current
     val truncated = message.message.length > MAX_BODY_CHARS
     val text = if (truncated) message.message.take(MAX_BODY_CHARS) else message.message
 
@@ -389,13 +400,20 @@ private fun MessageBody(message: GotifyMessage, baseUrl: String?) {
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                else -> Text(
-                    text = text,
-                    // 1.2em 行高对中文长文偏挤，正文单独放宽到 1.45em（仍随字号缩放）
-                    style = MiuixTheme.textStyles.paragraph.copy(lineHeight = 1.45.em),
-                    color = scheme.onSurface,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                else -> {
+                    val linked = remember(text, scheme.primary, uriHandler) {
+                        buildLinkedPlainText(text, scheme.primary) { url ->
+                            runCatching { uriHandler.openUri(url) }
+                        }
+                    }
+                    Text(
+                        text = linked,
+                        // 1.2em 行高对中文长文偏挤，正文单独放宽到 1.45em（仍随字号缩放）
+                        style = MiuixTheme.textStyles.paragraph.copy(lineHeight = 1.45.em),
+                        color = scheme.onSurface,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             }
 
             if (truncated) {
@@ -406,6 +424,42 @@ private fun MessageBody(message: GotifyMessage, baseUrl: String?) {
                     color = scheme.onSurfaceVariantSummary
                 )
             }
+        }
+    }
+}
+
+private fun buildLinkedPlainText(
+    text: String,
+    linkColor: Color,
+    onOpenUrl: (String) -> Unit
+): AnnotatedString {
+    val matches = UrlMatcher.findAll(text)
+    if (matches.isEmpty()) return AnnotatedString(text)
+    val linkStyles = TextLinkStyles(
+        style = SpanStyle(
+            color = linkColor,
+            textDecoration = TextDecoration.Underline
+        )
+    )
+    return buildAnnotatedString {
+        var cursor = 0
+        for (match in matches) {
+            if (match.range.first > cursor) {
+                append(text.substring(cursor, match.range.first))
+            }
+            withLink(
+                LinkAnnotation.Url(
+                    url = match.url,
+                    styles = linkStyles,
+                    linkInteractionListener = { onOpenUrl(match.url) }
+                )
+            ) {
+                append(match.text)
+            }
+            cursor = match.range.last + 1
+        }
+        if (cursor < text.length) {
+            append(text.substring(cursor))
         }
     }
 }

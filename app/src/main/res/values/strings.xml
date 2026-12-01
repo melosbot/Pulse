@@ -23,4 +23,70 @@
     <string name="refresh_complete">刷新完成</string>
     <string name="show_client_token">显示客户端 Token</string>
     <string name="hide_client_token">隐藏客户端 Token</string>
+    <string name="close">关闭</string>
+
+    <!-- 设置分组小标题 -->
+    <string name="settings_section_server">服务器</string>
+    <string name="settings_section_notifications">通知</string>
+    <string name="settings_section_appearance">外观</string>
+    <string name="settings_section_data">数据</string>
+    <string name="settings_section_about">关于</string>
+
+    <!-- 服务器管理 -->
+    <string name="server_add">添加服务器</string>
+    <string name="server_add_empty_summary">未配置，点击添加 Gotify 服务器与 Client Token</string>
+    <string name="server_edit">编辑服务器</string>
+    <string name="server_delete">删除服务器</string>
+    <string name="server_delete_title">删除服务器？</string>
+    <string name="server_delete_message">确认移除服务器“%1$s”？若移除的是当前活跃服务器，将自动切换或断开连接。</string>
+    <string name="server_name_hint">服务器名称（可选）</string>
+    <string name="server_url_hint">服务器地址（如 https://gotify.example.com）</string>
+    <string name="server_token_hint">客户端 Token</string>
+    <string name="server_token_helper">在 Gotify 网页端的 CLIENTS 页创建，不是 App Token</string>
+    <string name="server_test_connection">测试连接</string>
+    <string name="server_test_connection_summary">验证服务器地址与客户端 Token 是否可用</string>
+    <string name="server_testing_connection">正在测试连接…</string>
+    <string name="server_test_connected">连接正常 · %1$s</string>
+    <string name="server_test_failed">连接失败</string>
+    <string name="server_save_and_connect">保存并连接</string>
+    <string name="settings_send_test_requires_connection">请先连接服务器并确保至少有一个应用</string>
+
+    <!-- 主题与外观 -->
+    <string name="settings_theme_title">主题设置</string>
+    <string name="settings_theme_section_color">色彩</string>
+    <string name="theme_mode_system">跟随系统</string>
+    <string name="theme_mode_light">浅色模式</string>
+    <string name="theme_mode_dark">深色模式</string>
+    <string name="settings_dynamic_color_title">动态取色</string>
+    <string name="settings_dynamic_color_summary">根据系统壁纸自动调整应用配色</string>
+    <string name="settings_dynamic_color_unsupported">动态取色需要 Android 12 或更高版本</string>
+    <string name="settings_source_badge_title">来源徽标</string>
+    <string name="settings_source_badge_summary">消息列表右上角显示应用名称或图标</string>
+    <string name="settings_source_badge_text">文字</string>
+    <string name="settings_source_badge_icon">图标</string>
+
+    <!-- 通知与系统设置跳转 -->
+    <string name="settings_notifications_enable_title">开启应用订阅通知</string>
+    <string name="settings_notifications_enable_summary">收到新消息时发送系统通知</string>
+    <string name="settings_quiet_hours_title">免打扰时段</string>
+    <string name="settings_quiet_hours_summary_off">指定时段内静音送达；高优先级（8+）仍会提醒</string>
+    <string name="settings_quiet_hours_summary_on">%1$s – %2$s · 高优先级与验证码仍提醒</string>
+    <string name="settings_quiet_hours_start">开始时间</string>
+    <string name="settings_quiet_hours_end">结束时间</string>
+    <string name="settings_quiet_hours_start_dialog">免打扰开始时间</string>
+    <string name="settings_quiet_hours_end_dialog">免打扰结束时间</string>
+    <string name="settings_notification_channels_title">通知权限与渠道</string>
+    <string name="settings_notification_channels_granted">已开启 · 可在系统设置中调整各渠道声音与震动</string>
+    <string name="settings_notification_channels_denied">未开启，点击前往系统设置开启通知权限</string>
+    <string name="settings_battery_optimization_title">电池优化</string>
+    <string name="settings_battery_optimization_ignored">已设为不受限制，后台实时连接更稳定</string>
+    <string name="settings_battery_optimization_restricted">受系统省电限制，点击前往允许后台活动</string>
+    <string name="settings_focus_island_title">焦点通知与超级岛</string>
+    <string name="settings_focus_island_summary">焦点通知：%1$s · 超级岛：%2$s</string>
+    <string name="settings_status_registered">已注册</string>
+    <string name="settings_status_unregistered">未注册</string>
+    <string name="settings_island_registered_protocol">已注册（协议 %1$d）</string>
+    <string name="settings_send_test_title">发送测试通知</string>
+    <string name="settings_send_test_summary">返回桌面并发送验证码测试消息，便于验证上岛</string>
+    <string name="confirm">确定</string>
 </resources>

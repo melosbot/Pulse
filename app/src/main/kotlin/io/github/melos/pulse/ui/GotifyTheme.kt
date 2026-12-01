@@ -3,6 +3,7 @@ package io.github.melos.pulse.ui
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -99,21 +100,21 @@ object GotifyThemeTokens {
  * 全应用唯一的主题入口：MiuixTheme + 应用语义色。
  *
  * 配色、字阶、圆角全部交给 Miuix，不再自己维护 Typography 与 Material ColorScheme。
- * 默认跟随系统（ColorSchemeMode.System，ADR-001），用户可在设置里强制浅色/深色。
+ * 默认跟随系统（ColorSchemeMode.System，ADR-001），用户可在设置里强制浅色/深色与开启 Android 12+ 动态取色。
  */
 @Composable
-fun GotifyTheme(mode: String = AppConfig.THEME_SYSTEM, content: @Composable () -> Unit) {
-    val schemeMode = when (mode) {
-        AppConfig.THEME_LIGHT -> ColorSchemeMode.Light
-        AppConfig.THEME_DARK -> ColorSchemeMode.Dark
-        else -> ColorSchemeMode.System
-    }
+fun GotifyTheme(
+    mode: String = AppConfig.THEME_SYSTEM,
+    dynamicColorEnabled: Boolean = false,
+    content: @Composable () -> Unit
+) {
+    val schemeMode = resolveColorSchemeMode(
+        mode = mode,
+        dynamicColorEnabled = dynamicColorEnabled,
+        dynamicColorSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    )
     // 深浅判断要跟着「实际生效的」模式走，否则强制浅色时状态栏图标仍是白的
-    val darkTheme = when (mode) {
-        AppConfig.THEME_LIGHT -> false
-        AppConfig.THEME_DARK -> true
-        else -> isSystemInDarkTheme()
-    }
+    val darkTheme = effectiveThemeMode(mode, isSystemInDarkTheme()) == AppConfig.THEME_DARK
     val controller = remember(schemeMode) { ThemeController(schemeMode) }
 
     // Miuix 只处理裁切区域，不管系统栏图标明暗；这里跟随实际主题切换，
@@ -135,6 +136,29 @@ fun GotifyTheme(mode: String = AppConfig.THEME_SYSTEM, content: @Composable () -
         MiuixTheme(controller = controller, content = content)
     }
 }
+
+internal fun resolveColorSchemeMode(
+    mode: String,
+    dynamicColorEnabled: Boolean,
+    dynamicColorSupported: Boolean
+): ColorSchemeMode {
+    val monet = dynamicColorEnabled && dynamicColorSupported
+    return when (mode) {
+        AppConfig.THEME_LIGHT -> if (monet) ColorSchemeMode.MonetLight else ColorSchemeMode.Light
+        AppConfig.THEME_DARK -> if (monet) ColorSchemeMode.MonetDark else ColorSchemeMode.Dark
+        else -> if (monet) ColorSchemeMode.MonetSystem else ColorSchemeMode.System
+    }
+}
+
+internal fun effectiveThemeMode(mode: String, systemDark: Boolean): String =
+    if (mode == AppConfig.THEME_SYSTEM) {
+        if (systemDark) AppConfig.THEME_DARK else AppConfig.THEME_LIGHT
+    } else {
+        mode
+    }
+
+internal fun themeModeFollowingSystem(followSystem: Boolean, systemDark: Boolean): String =
+    if (followSystem) AppConfig.THEME_SYSTEM else effectiveThemeMode(AppConfig.THEME_SYSTEM, systemDark)
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this

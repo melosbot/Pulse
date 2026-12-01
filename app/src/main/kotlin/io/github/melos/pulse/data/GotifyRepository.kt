@@ -7,6 +7,7 @@ import io.github.melos.pulse.net.GotifyClient
 import io.github.melos.pulse.net.GotifyError
 import io.github.melos.pulse.notify.FocusLog
 import io.github.melos.pulse.notify.NotificationService
+import java.time.LocalTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -578,14 +579,22 @@ class GotifyRepository(
         const val MAX_READ_IDS = 200
     }
 
-    /** 所有新消息通知的统一出口：用户级开关与声音偏好在此生效 */
+    /** 所有新消息通知的统一出口：总开关与免打扰时段在此生效，声音与震动交给系统渠道管理 */
     private fun notifyIfEnabled(message: GotifyMessage) {
         val config = _state.value.config
         if (!config.notificationsEnabled) return
+        val now = LocalTime.now()
+        val nowMinutes = now.hour * 60 + now.minute
+        // 免打扰时段内普通/低优先级静音送达；高优先级（8+）仍正常提醒（借鉴 gotify-plus）
+        val quietSilent = config.quietHoursEnabled &&
+            message.displayPriority < 8 &&
+            isInQuietHours(nowMinutes, config.quietStartMinutes, config.quietEndMinutes)
         notifier.notifyMessage(
             message = message,
             appName = _state.value.appName(message.appid),
-            sound = config.soundEnabled
+            sound = true,
+            vibrate = true,
+            silent = quietSilent
         )
     }
 
@@ -747,20 +756,28 @@ class GotifyRepository(
     }
 
     /**
-     * 发送一条测试通知：用当前客户端 Token + 目标 appid POST /message。
-     * 这样不用在手机上再存一份应用 Token，也能验证「推送 → 通知 → 上岛」整条链路。
+     * 发送一条包含验证码的测试通知：用当前客户端 Token + 目标 appid POST /message。
+     * 包含 6 位随机验证码，便于返回桌面后直接验证「推送 → 通知 → 焦点/超级岛」整条链路。
      */
     suspend fun sendTestMessage(appId: Long): Result<Long> {
         val api = client ?: return Result.failure(IllegalStateException("未连接到服务器"))
+        val code = generateTestVerificationCode()
+        val (title, body) = buildTestMessageContent(code)
         return try {
             val message = api.postMessage(
                 appId = appId,
-                title = "测试通知",
-                message = "这是一条来自 Gotify App 的测试通知，收到即说明推送链路正常。"
+                title = title,
+                message = body
             )
             Result.success(message.id)
         } catch (e: Exception) {
             Result.failure(e)
         }
     }
+
+    internal fun generateTestVerificationCode(): String =
+        kotlin.random.Random.nextInt(100_000, 1_000_000).toString()
+
+    internal fun buildTestMessageContent(code: String): Pair<String, String> =
+        "验证码测试" to "您的 Pulse 测试验证码为 $code，用于验证通知与超级岛显示。"
 }

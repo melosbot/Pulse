@@ -238,9 +238,12 @@ private fun TextBlock(
 ) {
     if (inlines.isEmpty()) return
     val scheme = MiuixTheme.colorScheme
+    val uriHandler = LocalUriHandler.current
     val codeBackground = scheme.surfaceContainerHigh
-    val content = remember(inlines, scheme.primary, baseUrl) {
-        buildInlineContent(inlines, scheme.primary, baseUrl)
+    val content = remember(inlines, scheme.primary, baseUrl, uriHandler) {
+        buildInlineContent(inlines, scheme.primary, baseUrl) { url ->
+            runCatching { uriHandler.openUri(url) }
+        }
     }
     var layout by remember(content) { mutableStateOf<TextLayoutResult?>(null) }
 
@@ -268,11 +271,12 @@ private class InlineContent(
 private fun buildInlineContent(
     inlines: List<MdInline>,
     linkColor: Color,
-    baseUrl: String?
+    baseUrl: String?,
+    onOpenUrl: (String) -> Unit
 ): InlineContent {
     val codeRanges = mutableListOf<IntRange>()
     val annotated = buildAnnotatedString {
-        appendInlines(inlines, linkColor, codeRanges, baseUrl)
+        appendInlines(inlines, linkColor, codeRanges, baseUrl, onOpenUrl)
     }
     return InlineContent(annotated, codeRanges)
 }
@@ -281,7 +285,8 @@ private fun AnnotatedString.Builder.appendInlines(
     inlines: List<MdInline>,
     linkColor: Color,
     codeRanges: MutableList<IntRange>,
-    baseUrl: String?
+    baseUrl: String?,
+    onOpenUrl: (String) -> Unit
 ) {
     inlines.forEach { inline ->
         when (inline) {
@@ -325,17 +330,18 @@ private fun AnnotatedString.Builder.appendInlines(
                                     color = linkColor,
                                     textDecoration = TextDecoration.Underline
                                 )
-                            )
+                            ),
+                            linkInteractionListener = { onOpenUrl(url) }
                         )
                     ) {
-                        appendInlines(inline.children, linkColor, codeRanges, baseUrl)
+                        appendInlines(inline.children, linkColor, codeRanges, baseUrl, onOpenUrl)
                     }
                 } else {
-                    appendInlines(inline.children, linkColor, codeRanges, baseUrl)
+                    appendInlines(inline.children, linkColor, codeRanges, baseUrl, onOpenUrl)
                 }
             }
 
-            is MdInline.Image -> appendInlines(inline.alt, linkColor, codeRanges, baseUrl)
+            is MdInline.Image -> appendInlines(inline.alt, linkColor, codeRanges, baseUrl, onOpenUrl)
 
             is MdInline.LineBreak -> append(if (inline.hard) '\n' else ' ')
         }

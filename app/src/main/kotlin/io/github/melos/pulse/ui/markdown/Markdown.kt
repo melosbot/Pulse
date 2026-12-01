@@ -1,5 +1,6 @@
 package io.github.melos.pulse.ui.markdown
 
+import io.github.melos.pulse.data.UrlMatcher
 import org.commonmark.Extension
 import org.commonmark.ext.autolink.AutolinkExtension
 import org.commonmark.ext.gfm.strikethrough.Strikethrough
@@ -229,16 +230,16 @@ object MarkdownParser {
         val strike: Boolean = false
     )
 
-    private fun collectInlines(parent: Node, out: MutableList<MdInline>, style: InlineStyle) {
+    private fun collectInlines(
+        parent: Node,
+        out: MutableList<MdInline>,
+        style: InlineStyle,
+        insideLink: Boolean = false
+    ) {
         var node = parent.firstChild
         while (node != null) {
             when (node) {
-                is Text -> out += MdInline.Text(
-                    node.literal,
-                    bold = style.bold,
-                    italic = style.italic,
-                    strike = style.strike
-                )
+                is Text -> appendTextWithUrls(node.literal, style, insideLink, out)
                 is Code -> out += MdInline.Text(
                     node.literal,
                     bold = style.bold,
@@ -246,28 +247,88 @@ object MarkdownParser {
                     strike = style.strike,
                     code = true
                 )
-                is StrongEmphasis -> collectInlines(node, out, style.copy(bold = true))
-                is Emphasis -> collectInlines(node, out, style.copy(italic = true))
-                is Strikethrough -> collectInlines(node, out, style.copy(strike = true))
+                is StrongEmphasis -> collectInlines(node, out, style.copy(bold = true), insideLink)
+                is Emphasis -> collectInlines(node, out, style.copy(italic = true), insideLink)
+                is Strikethrough -> collectInlines(node, out, style.copy(strike = true), insideLink)
                 is Link -> {
-                    val children = mutableListOf<MdInline>()
-                    collectInlines(node, children, style)
-                    out += MdInline.Link(children, node.destination)
+                    val onlyText = node.firstChild as? Text
+                    val isBareHttpAutolink = onlyText != null &&
+                        onlyText.next == null &&
+                        onlyText.literal == node.destination &&
+                        (node.destination.startsWith("http://", ignoreCase = true) ||
+                            node.destination.startsWith("https://", ignoreCase = true))
+                    if (isBareHttpAutolink) {
+                        // AutolinkExtension 会把紧邻的中文/标点一并吞进 URL，用 UrlMatcher 重新精准切分
+                        appendTextWithUrls(onlyText.literal, style, insideLink = false, out)
+                    } else {
+                        val children = mutableListOf<MdInline>()
+                        collectInlines(node, children, style, insideLink = true)
+                        out += MdInline.Link(children, node.destination)
+                    }
                 }
                 is Image -> {
                     val alt = mutableListOf<MdInline>()
-                    collectInlines(node, alt, style)
+                    collectInlines(node, alt, style, insideLink = true)
                     out += MdInline.Image(alt, node.destination)
                 }
                 is SoftLineBreak -> out += MdInline.LineBreak(hard = false)
                 is HardLineBreak -> out += MdInline.LineBreak(hard = true)
                 is HtmlInline -> htmlToPlain(node.literal)
                     .takeIf { it.isNotEmpty() }
-                    ?.let { out += MdInline.Text(it, strike = style.strike) }
+                    ?.let { appendTextWithUrls(it, style, insideLink, out) }
                 is TaskListItemMarker -> Unit
-                else -> if (node.firstChild != null) collectInlines(node, out, style)
+                else -> if (node.firstChild != null) collectInlines(node, out, style, insideLink)
             }
             node = node.next
+        }
+    }
+
+    /** 补齐 CommonMark AutolinkExtension 漏掉的中文紧邻裸链接（不在已有 Link / Code 内部时才切分） */
+    private fun appendTextWithUrls(
+        literal: String,
+        style: InlineStyle,
+        insideLink: Boolean,
+        out: MutableList<MdInline>
+    ) {
+        if (insideLink) {
+            out += MdInline.Text(literal, bold = style.bold, italic = style.italic, strike = style.strike)
+            return
+        }
+        val matches = UrlMatcher.findAll(literal)
+        if (matches.isEmpty()) {
+            out += MdInline.Text(literal, bold = style.bold, italic = style.italic, strike = style.strike)
+            return
+        }
+        var cursor = 0
+        for (match in matches) {
+            if (match.range.first > cursor) {
+                out += MdInline.Text(
+                    literal.substring(cursor, match.range.first),
+                    bold = style.bold,
+                    italic = style.italic,
+                    strike = style.strike
+                )
+            }
+            out += MdInline.Link(
+                children = listOf(
+                    MdInline.Text(
+                        match.text,
+                        bold = style.bold,
+                        italic = style.italic,
+                        strike = style.strike
+                    )
+                ),
+                destination = match.url
+            )
+            cursor = match.range.last + 1
+        }
+        if (cursor < literal.length) {
+            out += MdInline.Text(
+                literal.substring(cursor),
+                bold = style.bold,
+                italic = style.italic,
+                strike = style.strike
+            )
         }
     }
 }

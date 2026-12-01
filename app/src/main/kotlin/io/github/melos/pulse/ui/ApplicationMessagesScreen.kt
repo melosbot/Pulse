@@ -262,6 +262,9 @@ fun ApplicationMessagesScreen(
                             MessageCard(
                                 message = message,
                                 appName = state.appName(message.appid),
+                                appImage = state.apps[message.appid]?.image,
+                                serverURL = state.config.serverURL,
+                                sourceBadgeStyle = state.config.sourceBadgeStyle,
                                 isUnread = state.isUnread(message),
                                 selectionMode = false,
                                 selected = false,

@@ -61,6 +61,9 @@ private sealed interface Route : NavKey {
 
     @Serializable
     data class ApplicationMessages(val appId: Long) : Route
+
+    @Serializable
+    data object ThemeSettings : Route
 }
 
 class MainActivity : ComponentActivity() {
@@ -109,8 +112,11 @@ class MainActivity : ComponentActivity() {
                     "应用=${state.apps.size} 主题=${state.config.themeMode} 已配置=${state.config.isConfigured}"
             )
         }
-        // 主题模式来自设置（跟随系统 / 浅色 / 深色），要在最外层就生效
-        GotifyTheme(mode = state.config.themeMode) {
+        // 主题模式与动态取色来自设置，要在最外层就生效
+        GotifyTheme(
+            mode = state.config.themeMode,
+            dynamicColorEnabled = state.config.dynamicColorEnabled
+        ) {
             val scope = rememberCoroutineScope()
             val backStack = rememberNavBackStack<Route>(Route.Home)
 
@@ -202,7 +208,16 @@ class MainActivity : ComponentActivity() {
                         onExport = { exportMessages() },
                         onClearAllMessages = { app.repository.clearAllMessages() },
                         onLoadServerInfo = { app.repository.serverInfo() },
-                        onSendTest = { appId -> app.repository.sendTestMessage(appId) },
+                        onSendTest = { appId ->
+                            // 先回到桌面，等 Activity 退到后台后再推送验证码消息，确保 HyperOS 能正常上岛
+                            goHomeScreen()
+                            app.appScope.launch {
+                                kotlinx.coroutines.delay(800L)
+                                app.repository.sendTestMessage(appId)
+                                    .onFailure { notify("发送失败：${it.message ?: "未知错误"}") }
+                            }
+                            Result.success(0L)
+                        },
                         onCreateApplication = { name, description, priority ->
                             app.repository.createApplication(name, description, priority)
                         },
@@ -225,8 +240,26 @@ class MainActivity : ComponentActivity() {
                         onOpenApplicationMessages = { appId ->
                             val route = Route.ApplicationMessages(appId)
                             if (backStack.lastOrNull() != route) backStack.add(route)
+                        },
+                        onOpenThemeSettings = {
+                            if (backStack.lastOrNull() != Route.ThemeSettings) {
+                                backStack.add(Route.ThemeSettings)
+                            }
                         }
                     )
+                    }
+                }
+
+                entry<Route.ThemeSettings> { route ->
+                    CompositionLocalProvider(
+                        LocalIsTopRoute provides (backStack.lastOrNull() == route)
+                    ) {
+                        ThemeSettingsScreen(
+                            config = state.config,
+                            backdrop = rememberGotifyBackdrop(),
+                            onBack = { if (backStack.lastOrNull() == route) backStack.removeLastOrNull() },
+                            onSave = { updated -> saveConfig(updated) }
+                        )
                     }
                 }
 
@@ -316,6 +349,17 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** 切回系统桌面，便于后台接收测试验证码并触发焦点通知/超级岛 */
+    private fun goHomeScreen() {
+        runCatching {
+            startActivity(
+                Intent(Intent.ACTION_MAIN)
+                    .addCategory(Intent.CATEGORY_HOME)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }
+    }
+
     /** 统一提示入口：短 Toast（用户明确要求用 Toast，不用 Snackbar） */
     private fun notify(message: String) {
         runOnUiThread { Toast.makeText(this, message, Toast.LENGTH_SHORT).show() }
@@ -334,11 +378,14 @@ class MainActivity : ComponentActivity() {
             app.repository.reloadConfig()
             runOnUiThread {
                 onDone()
-                // 地址或 Token 变了必须重建连接；仅开关变化不必打断现有的流
+                // 地址或 Token 变了必须重建连接；删空服务器时停掉前台服务并刷新为未配置态
                 val identityChanged = previous.serverURL != updated.serverURL ||
                     previous.clientToken != updated.clientToken
                 if (updated.isConfigured && (identityChanged || !previous.isConfigured)) {
                     WebSocketService.reconnect(this@MainActivity)
+                } else if (!updated.isConfigured && (previous.isConfigured || identityChanged)) {
+                    WebSocketService.stop(this@MainActivity)
+                    app.appScope.launch { app.repository.refresh() }
                 }
             }
         }

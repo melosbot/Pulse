@@ -43,15 +43,23 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import io.github.melos.pulse.data.AppConfig
 import io.github.melos.pulse.data.ConnectionState
 import io.github.melos.pulse.data.UiState
 import io.github.melos.pulse.model.GotifyMessage
@@ -96,6 +104,7 @@ import top.yukonga.miuix.kmp.icon.glass.Delete
 import top.yukonga.miuix.kmp.icon.glass.Filter
 import top.yukonga.miuix.kmp.icon.glass.MarkAllAsRead
 import top.yukonga.miuix.kmp.icon.glass.SelectAll
+import top.yukonga.miuix.kmp.icon.glass.Store
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.CheckboxPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -515,6 +524,9 @@ private fun MessageList(
             MessageCard(
                 message = message,
                 appName = state.appName(message.appid),
+                appImage = state.apps[message.appid]?.image,
+                serverURL = state.config.serverURL,
+                sourceBadgeStyle = state.config.sourceBadgeStyle,
                 isUnread = state.isUnread(message),
                 selectionMode = selectionMode,
                 selected = message.id in selectedIds,
@@ -555,7 +567,10 @@ internal fun MessageCard(
     selected: Boolean,
     onClick: () -> Unit,
     onLongPress: (() -> Unit)?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    appImage: String? = null,
+    serverURL: String = "",
+    sourceBadgeStyle: String = AppConfig.SOURCE_BADGE_TEXT
 ) {
     val gotifyColors = GotifyThemeTokens.colors
     val tier = PriorityTier.of(message.displayPriority)
@@ -625,7 +640,12 @@ internal fun MessageCard(
                         modifier = Modifier.weight(1f)
                     )
                     Spacer(Modifier.width(10.dp))
-                    SourceBadge(appName)
+                    SourceBadge(
+                        appName = appName,
+                        appImage = appImage,
+                        serverURL = serverURL,
+                        style = sourceBadgeStyle
+                    )
                 }
 
                 Spacer(Modifier.height(6.dp))
@@ -676,24 +696,66 @@ private fun SelectionIndicator(selected: Boolean) {
     )
 }
 
-/** 来源应用徽标：8dp/3dp 内边距 + 6dp 圆角，比正文低一级，不抢标题 */
+/** 来源应用徽标：支持文字标签或同等高度（22.dp）的应用图标 */
 @Composable
-private fun SourceBadge(appName: String, modifier: Modifier = Modifier) {
-    Text(
-        text = appName,
-        // 来源徽标要小：它只是标签，不该跟标题抢注意力
-        style = MiuixTheme.textStyles.footnote2,
-        color = MiuixTheme.colorScheme.onSurfaceContainerVariant,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
+private fun SourceBadge(
+    appName: String,
+    appImage: String?,
+    serverURL: String,
+    style: String,
+    modifier: Modifier = Modifier
+) {
+    if (style == AppConfig.SOURCE_BADGE_ICON) {
+        val url = remember(appImage, serverURL) { appImageUrl(serverURL, appImage.orEmpty()) }
+        var loadFailed by remember(url) { mutableStateOf(false) }
+        Box(
+            modifier = modifier
+                .size(22.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .background(MiuixTheme.colorScheme.secondaryContainerVariant)
+                .semantics { contentDescription = appName },
+            contentAlignment = Alignment.Center
+        ) {
+            if (url != null && !loadFailed) {
+                AsyncImage(
+                    model = ImageRequest.Builder(LocalContext.current).data(url).build(),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    onError = { loadFailed = true },
+                    onSuccess = { loadFailed = false },
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Icon(
+                    imageVector = MiuixIcons.Glass.Store,
+                    contentDescription = null,
+                    tint = MiuixTheme.colorScheme.onSurfaceContainerVariant,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+        }
+        return
+    }
+    Box(
         modifier = modifier
+            .heightIn(min = 22.dp)
             .widthIn(max = 140.dp)
             .background(
                 color = MiuixTheme.colorScheme.secondaryContainerVariant,
                 shape = RoundedCornerShape(6.dp)
             )
-            .padding(horizontal = 7.dp, vertical = 3.dp)
-    )
+            .padding(horizontal = 7.dp, vertical = 3.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = appName,
+            // 来源徽标要小：它只是标签，不该跟标题抢注意力
+            style = MiuixTheme.textStyles.footnote2,
+            color = MiuixTheme.colorScheme.onSurfaceContainerVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
 }
 
 /** 搜索没有命中：给一句结论和一个出口，不要让人以为列表挂了 */

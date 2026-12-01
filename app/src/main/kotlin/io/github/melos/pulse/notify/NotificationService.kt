@@ -42,6 +42,9 @@ class NotificationService(private val context: Context) {
         private const val CHANNEL_PRIORITY_DEFAULT = "pulse_msg_default"
         private const val CHANNEL_PRIORITY_HIGH = "pulse_msg_high"
 
+        /** 关闭震动时高优先级消息改走无震动渠道（API 26+ 震动由渠道决定） */
+        private const val CHANNEL_PRIORITY_HIGH_NO_VIBE = "pulse_msg_high_quiet_vibe"
+
         /** 验证码单独一个渠道：Live Update 要求渠道重要度不能是 MIN */
         private const val CHANNEL_CODE = "pulse_code"
 
@@ -84,6 +87,12 @@ class NotificationService(private val context: Context) {
                 CHANNEL_PRIORITY_HIGH, "消息（优先级 8-10）", NotificationManager.IMPORTANCE_HIGH
             ).apply { enableVibration(true) },
             NotificationChannel(
+                CHANNEL_PRIORITY_HIGH_NO_VIBE, "消息（优先级 8-10 · 无震动）", NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                enableVibration(false)
+                description = "关闭高优先级震动后，优先级 8-10 的消息走这个渠道"
+            },
+            NotificationChannel(
                 CHANNEL_CODE, "验证码提醒", NotificationManager.IMPORTANCE_HIGH
             ).apply { description = "识别到验证码的消息，可在通知上直接复制" },
             NotificationChannel(
@@ -93,8 +102,8 @@ class NotificationService(private val context: Context) {
         manager.createNotificationChannels(channels)
     }
 
-    private fun channelFor(priority: Int): String = when {
-        priority >= 8 -> CHANNEL_PRIORITY_HIGH
+    private fun channelFor(priority: Int, vibrate: Boolean): String = when {
+        priority >= 8 -> if (vibrate) CHANNEL_PRIORITY_HIGH else CHANNEL_PRIORITY_HIGH_NO_VIBE
         priority >= 4 -> CHANNEL_PRIORITY_DEFAULT
         priority >= 1 -> CHANNEL_PRIORITY_LOW
         else -> CHANNEL_PRIORITY_MIN
@@ -106,7 +115,13 @@ class NotificationService(private val context: Context) {
     }
 
     /** 调用方保证只对真正新增的消息调用（MessageStore.insert 返回 true） */
-    fun notifyMessage(message: GotifyMessage, appName: String, sound: Boolean) {
+    fun notifyMessage(
+        message: GotifyMessage,
+        appName: String,
+        sound: Boolean,
+        vibrate: Boolean = true,
+        silent: Boolean = false
+    ) {
         if (!hasPermission()) return
 
         // 验证码走单独通道：Live Update / 超级岛都只对这类消息生效，普通通知保持原样
@@ -117,7 +132,10 @@ class NotificationService(private val context: Context) {
             return
         }
 
-        val builder = NotificationCompat.Builder(context, channelFor(message.displayPriority))
+        val builder = NotificationCompat.Builder(
+            context,
+            channelFor(message.displayPriority, vibrate = vibrate && !silent)
+        )
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("$appName: ${message.displayTitle}")
             .setContentText(message.previewText)
@@ -125,7 +143,7 @@ class NotificationService(private val context: Context) {
             .setAutoCancel(true)
             .setContentIntent(openAppIntent(message.id))
 
-        if (!sound) builder.setSilent(true)
+        if (!sound || silent) builder.setSilent(true)
 
         if (looksLikeCode) {
             // 含「验证码」字样却没识别出码：把 id 记下来，便于对照日志调整识别规则（不写正文）

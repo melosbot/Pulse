@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -39,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -48,6 +50,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.net.toUri
+import io.github.melos.pulse.R
 import io.github.melos.pulse.data.AppConfig
 import io.github.melos.pulse.data.ConnectionState
 import io.github.melos.pulse.data.UiState
@@ -274,7 +277,11 @@ fun SettingsScreen(
                                         IconButton(onClick = { tokenVisible = !tokenVisible }) {
                                             Icon(
                                                 imageVector = if (tokenVisible) MiuixIcons.Glass.Hide else MiuixIcons.Glass.Show,
-                                                contentDescription = if (tokenVisible) "隐藏 Token" else "显示 Token"
+                                                contentDescription = stringResource(
+                                                    if (tokenVisible) R.string.hide_client_token else R.string.show_client_token
+                                                ),
+                                                tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                                                modifier = Modifier.size(20.dp)
                                             )
                                         }
                                     }

@@ -21,4 +21,6 @@
     <string name="release_to_refresh">松开刷新</string>
     <string name="refreshing">正在刷新…</string>
     <string name="refresh_complete">刷新完成</string>
+    <string name="show_client_token">显示客户端 Token</string>
+    <string name="hide_client_token">隐藏客户端 Token</string>
 </resources>

@@ -547,14 +547,14 @@ private fun MessageList(
  * 在同一行继续排版，时间沉在右下角。优先级仍然只靠左侧色条表达。
  */
 @Composable
-private fun MessageCard(
+internal fun MessageCard(
     message: GotifyMessage,
     appName: String,
     isUnread: Boolean,
     selectionMode: Boolean,
     selected: Boolean,
     onClick: () -> Unit,
-    onLongPress: () -> Unit,
+    onLongPress: (() -> Unit)?,
     modifier: Modifier = Modifier
 ) {
     val gotifyColors = GotifyThemeTokens.colors

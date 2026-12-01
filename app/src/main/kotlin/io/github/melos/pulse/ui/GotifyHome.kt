@@ -63,11 +63,11 @@ fun GotifyHome(
     onClearAllMessages: suspend () -> Result<Int>,
     onLoadServerInfo: suspend () -> Result<ServerInfo>,
     onSendTest: suspend (Long) -> Result<Long>,
-    onClearApplicationMessages: suspend (Long) -> Result<Int>,
     onCreateApplication: suspend (String, String, Int) -> Result<GotifyApplication>,
     onUpdateApplication: suspend (Long, String, String, Int) -> Result<Unit>,
     onReorderApplications: suspend (List<Long>) -> Result<Unit>,
-    onUploadApplicationImage: suspend (Long, android.net.Uri) -> Result<Unit>
+    onUploadApplicationImage: suspend (Long, android.net.Uri) -> Result<Unit>,
+    onOpenApplicationMessages: (Long) -> Unit
 ) {
     var tab by rememberSaveable { mutableStateOf(HomeTab.Notifications) }
     // 双击底部 tab / 顶栏标题 → 当前页回到顶部（用一个自增信号，页面自己持有滚动状态）
@@ -188,7 +188,7 @@ fun GotifyHome(
                             onUpdate = onUpdateApplication,
                             onReorder = onReorderApplications,
                             onUploadImage = onUploadApplicationImage,
-                            onClearMessages = onClearApplicationMessages,
+                            onOpenMessages = onOpenApplicationMessages,
                         )
 
                         HomeTab.Settings -> SettingsScreen(

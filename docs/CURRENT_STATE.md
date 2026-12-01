@@ -1,14 +1,14 @@
 # 当前进度
 
-更新于 2026-11-30（Pulse 1.0.0 + 排序键修复）
+更新于 2026-12-01（Pulse 1.0.0 + 应用消息列表）
 
 ## 状态
 
-Pulse 已经是一个可用的独立 Android Gotify 客户端：实时接收、全量缓存、消息/应用/设置三 tab、通知与验证码上岛、发布流水线都已实现。本轮完成了品牌与包名迁移（`io.github.melos.pulse`），代码、脚本、CI 与文档统一到新身份。
+Pulse 已经是一个可用的独立 Android Gotify 客户端：实时接收、全量缓存、消息/应用/设置三 tab、通知与验证码上岛、发布流水线都已实现。本轮补齐应用卡片头像点击上传、应用消息分页列表与该应用消息清空入口；品牌与包名已统一为 `io.github.melos.pulse`。
 
-- 主代码：32 个 Kotlin 文件 / 约 8800 行
-- 测试：121 个用例 / 约 1650 行（其中 5 个集成测试默认跳过）
-- 资源：0 个布局 XML，约 125 行资源 XML
+- 主代码：33 个 Kotlin 文件 / 9360 行
+- 测试：122 个用例 / 1588 行（其中 5 个集成测试默认跳过）
+- 资源：0 个布局 XML，145 行资源 XML
 - 生产依赖：Miuix、Compose、OkHttp、kotlinx-serialization、DataStore、commonmark-java、Coil
 
 ## 已完成
@@ -42,6 +42,13 @@ Pulse 已经是一个可用的独立 Android Gotify 客户端：实时接收、�
 - `NavDisplay` 页面滑入/视差/预测式返回；列表项插入/位移/删除动画与按压反馈
 - 双击当前 tab 或顶栏标题回到顶部（三个页面都接）
 - 顶栏右上角菜单用 `GlassTransformPopup`，从按钮本体展开/收回；不再用 `GlassPopup` 的边缘展开 + 自定义锚点
+
+### 应用消息列表（2026-12-01）
+
+- 应用卡片头像可直接点击选择新图片；原头像上传按钮改为 ListView 消息入口
+- 新增 `Route.ApplicationMessages(appId)`，调用 Gotify `GET /application/{id}/message` 分页，消息写入 SQLite，离线时使用本地缓存
+- 消息页右上角 Delete 经确认后服务器优先清空该应用消息；成功后删除本地缓存并取消对应系统通知，编辑弹窗不再提供清空操作
+- 消息详情可按 id 从 SQLite 回读，不依赖消息仍处于主内存窗口
 
 ### 应用排序键与 gotify 3.x 对齐（2026-11-30）
 
@@ -77,8 +84,8 @@ Pulse 已经是一个可用的独立 Android Gotify 客户端：实时接收、�
 
 本轮已执行：
 
-- `scripts/test.sh`：121 个用例，116 通过，5 个集成测试跳过（未设 `GOTIFY_E2E`）
-- `scripts/build.sh`：debug APK 构建成功，`apksigner verify` 显示 `CN=Pulse Release`
+- `scripts/test.sh`：122 个用例，117 通过，5 个集成测试跳过（未设 `GOTIFY_E2E`）；新增应用消息 endpoint 分页请求用例
+- `scripts/build.sh`：debug APK 构建成功（`app/build/outputs/apk/debug/app-debug.apk`，22 MB）
 - 排序键复现与验证（本地 gotify 3.1.1 容器）：键全为 `0001`…`0004` 时 `POST /application`
   返回 `500 invalid order key head: 0`；改成 `a0`…`a3` 后新建成功并拿到 `a4`
 - 显式 `sortKey` 链路（客户端现在的行为）：`POST /application {"name":…,"sortKey":"a5"}`
@@ -88,7 +95,7 @@ Pulse 已经是一个可用的独立 Android Gotify 客户端：实时接收、�
 
 - `scripts/e2e.sh`（需要本地或远端 Gotify 3.x 服务端）
 - 长时间保活/Doze 等运行时验证（界面截图已由真机补充）
-- 本机没有装模拟器镜像（`android-sdk/emulator` 缺失），界面改动只能靠真机确认
+- 本轮未做 UI 运行时交互验证：`adb devices -l` 无连接设备，需真机确认头像选择、消息分页/详情、清空与返回流程
 
 > 如果上面的命令结果与本节不一致，以实际输出为准，并更新本节。
 
@@ -109,6 +116,7 @@ Pulse 已经是一个可用的独立 Android Gotify 客户端：实时接收、�
 - Doze / 厂商 ROM 下的长时间保活与开机自启
 - pager 滑动手感、玻璃弹层动画、拖动排序手感（静态观感已由真机截图覆盖）
 - SQLite 冷启动首屏与全库搜索耗时
+- 新增应用消息列表的分页、详情返回与清空流程需真机确认
 - 通知渠道声音/震动与 Android 16 Live Update；小米焦点通知/超级岛已由真机截图确认
 - 点 tab 切页时底部胶囊的磨砂内容是否还会跳变（ADR-020 的改动未在真机上确认）
 - 低版本（API 26-32）的普通顶栏回退路径

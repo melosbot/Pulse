@@ -42,7 +42,7 @@ Android 的 Activity 会随转屏、退到后台、内存回收而销毁重建�
 |---|---|---|---|
 | 配置 | `data/AppSettings.kt` | DataStore 读写，逐字段容错解码 | 不发网络请求 |
 | 模型 | `model/GotifyModels.kt` | JSON 结构与派生属性 | 不做 IO |
-| REST | `net/GotifyClient.kt` | 拉取用户/应用/消息、回翻分页补拉、写操作 | 不碰 UI、不写状态 |
+| REST | `net/GotifyClient.kt` | 拉取用户/应用/消息与指定应用消息分页、回翻补拉、写操作 | 不碰 UI、不写状态 |
 | 长连接 | `service/WebSocketConnection.kt` | WebSocket 生命周期、重连退避、Alarm 唤醒 | 不解释业务语义 |
 | 服务 | `service/WebSocketService.kt` | 前台服务、网络回调、把流事件转发给 Repository | 不直接改 UI |
 | 仓库 | `data/GotifyRepository.kt` | 合并/去重/排序、连接状态、通知基线、写操作 | 不认识 Compose |
@@ -82,6 +82,7 @@ Android 的 Activity 会随转屏、退到后台、内存回收而销毁重建�
 - 所有消息写入 SQLite（`MessageDb`，系统 `SQLiteOpenHelper`，零第三方依赖）
 - 界面只持有 `MessageStore` 的一个窗口：首屏 50 条，滚到底从库里取更旧一页；库里到底再向服务器补拉一次
 - 搜索/来源筛选直接查库（标题、正文、来源应用名），不是只过滤当前页
+- 应用卡片的 ListView 页面通过 `GET /application/{id}/message` 独立分页并写入 SQLite，不改通知 tab 的筛选状态；离线时显示已缓存的该应用消息
 - 冷启动先用缓存第一页上屏，再发网络请求
 - `cache_identity` 记录缓存属于哪个 `serverURL|clientToken`；换服务器/Token 时清库并清空已读状态，避免旧数据串台
 
@@ -111,7 +112,7 @@ Gotify 的应用 Token 是一对 ED25519 密钥：
 
 ### 7. UI：Miuix、三 tab 与玻璃边界
 
-- 单 Activity，`rememberNavBackStack<Route>` + `NavDisplay` 负责滑入、视差、预测式返回；`Home` / `Detail(messageId)` 是可序列化 `NavKey`
+- 单 Activity，`rememberNavBackStack<Route>` + `NavDisplay` 负责滑入、视差、预测式返回；`Home` / `ApplicationMessages(appId)` / `Detail(messageId)` 是可序列化 `NavKey`
 - `Home` 是 tab 外壳：`HorizontalPager` 承载通知 / 应用 / 设置三页，一个选择协调器同步高亮与滑动；tab 不进返回栈
 - 每页一份 `LayerBackdrop`（底层只有一层 `GraphicsLayer`，共用会互相覆盖）
 - 玻璃组件（顶栏 / tab / 浮动工具栏 / FAB / 对话框）必须画在 backdrop 录制子树之外，否则会形成采样反馈环，真机原生崩溃

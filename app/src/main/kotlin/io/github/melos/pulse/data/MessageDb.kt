@@ -37,6 +37,12 @@ interface MessageDao {
         query: String? = null
     ): List<GotifyMessage>
 
+    /** 详情页按 id 回读；消息可能已离开内存窗口但仍在 SQLite。 */
+    fun message(id: Long): GotifyMessage?
+
+    /** 清空应用消息后撤销对应的系统通知。 */
+    fun idsByApp(appId: Long): List<Long>
+
     fun remove(id: Long): Boolean
 
     fun removeAll(): Int
@@ -163,6 +169,20 @@ class SqliteMessageDao(private val helper: MessageDb) : MessageDao {
             }
         }
         return out
+    }
+
+    override fun message(id: Long): GotifyMessage? =
+        helper.readableDatabase.rawQuery(
+            "SELECT id, appid, title, message, priority, date, extras FROM messages WHERE id = ?",
+            arrayOf(id.toString())
+        ).use { cursor -> if (cursor.moveToFirst()) cursor.toMessage() else null }
+
+    override fun idsByApp(appId: Long): List<Long> {
+        val ids = mutableListOf<Long>()
+        helper.readableDatabase
+            .rawQuery("SELECT id FROM messages WHERE appid = ?", arrayOf(appId.toString()))
+            .use { cursor -> while (cursor.moveToNext()) ids += cursor.getLong(0) }
+        return ids
     }
 
     override fun remove(id: Long): Boolean =

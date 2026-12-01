@@ -11,6 +11,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -21,18 +22,23 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import io.github.melos.pulse.data.AppConfig
 import io.github.melos.pulse.data.ConnectionState
 import io.github.melos.pulse.data.MessageExporter
 import io.github.melos.pulse.gotifyApp
+import io.github.melos.pulse.model.GotifyMessage
 import io.github.melos.pulse.notify.FocusLog
 import io.github.melos.pulse.ui.components.LocalIsTopRoute
+import io.github.melos.pulse.ui.components.rememberGotifyBackdrop
 import io.github.melos.pulse.service.WebSocketService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.nav.core.NavDisplay
 import top.yukonga.miuix.kmp.nav.core.NavDisplayEffects
 import top.yukonga.miuix.kmp.nav.core.NavKey
@@ -53,6 +59,8 @@ private sealed interface Route : NavKey {
     @Serializable
     data class Detail(val messageId: Long) : Route
 
+    @Serializable
+    data class ApplicationMessages(val appId: Long) : Route
 }
 
 class MainActivity : ComponentActivity() {
@@ -195,7 +203,6 @@ class MainActivity : ComponentActivity() {
                         onClearAllMessages = { app.repository.clearAllMessages() },
                         onLoadServerInfo = { app.repository.serverInfo() },
                         onSendTest = { appId -> app.repository.sendTestMessage(appId) },
-                        onClearApplicationMessages = { id -> app.repository.clearApplicationMessages(id) },
                         onCreateApplication = { name, description, priority ->
                             app.repository.createApplication(name, description, priority)
                         },
@@ -214,17 +221,57 @@ class MainActivity : ComponentActivity() {
                                     app.repository.uploadApplicationImage(id, bytes, mime).getOrThrow()
                                 }
                             }
+                        },
+                        onOpenApplicationMessages = { appId ->
+                            val route = Route.ApplicationMessages(appId)
+                            if (backStack.lastOrNull() != route) backStack.add(route)
                         }
                     )
                     }
                 }
 
+                entry<Route.ApplicationMessages> { route ->
+                    CompositionLocalProvider(
+                        LocalIsTopRoute provides (backStack.lastOrNull() == route)
+                    ) {
+                        ApplicationMessagesScreen(
+                            state = state,
+                            appId = route.appId,
+                            backdrop = rememberGotifyBackdrop(),
+                            onBack = { if (backStack.lastOrNull() == route) backStack.removeLastOrNull() },
+                            onSelect = { message ->
+                                val detail = Route.Detail(message.id)
+                                if (backStack.lastOrNull() != detail) backStack.add(detail)
+                                scope.launch { app.repository.markRead(message.id) }
+                            },
+                            onLoadPage = { appId, since, limit ->
+                                app.repository.applicationMessagePage(appId, since, limit)
+                            },
+                            onClearMessages = { appId -> app.repository.clearApplicationMessages(appId) },
+                            onMessage = ::notify
+                        )
+                    }
+                }
+
                 entry<Route.Detail> { route ->
-                    val message = state.messages.firstOrNull { it.id == route.messageId }
+                    var cachedMessage by remember(route.messageId) { mutableStateOf<GotifyMessage?>(null) }
+                    var lookupFinished by remember(route.messageId) { mutableStateOf(false) }
+                    LaunchedEffect(route.messageId) {
+                        if (state.messages.none { it.id == route.messageId }) {
+                            cachedMessage = app.repository.findMessage(route.messageId)
+                        }
+                        lookupFinished = true
+                    }
+                    val message = state.messages.firstOrNull { it.id == route.messageId } ?: cachedMessage
                     if (message == null) {
-                        // 消息被 200 条上限淘汰掉了，自动退回上一页
-                        LaunchedEffect(route.messageId) {
-                            if (backStack.lastOrNull() == route) backStack.removeLastOrNull()
+                        if (lookupFinished) {
+                            LaunchedEffect(route.messageId) {
+                                if (backStack.lastOrNull() == route) backStack.removeLastOrNull()
+                            }
+                        } else {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(size = 28.dp, strokeWidth = 3.dp)
+                            }
                         }
                     } else {
                         MessageDetailScreen(

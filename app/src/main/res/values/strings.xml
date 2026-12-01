@@ -1,4 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Pulse</string>
+    <string name="view_application_messages">查看该应用消息</string>
+    <string name="change_application_avatar">更换应用头像</string>
+    <string name="navigate_back">返回</string>
+    <string name="clear_application_messages">清空该应用的消息</string>
+    <string name="clear_application_messages_title">清空该应用的消息</string>
+    <string name="clear_application_messages_summary">确认清空“%1$s”的全部消息吗？这会同时删除服务器和本机缓存中的消息，且无法恢复。</string>
+    <string name="clear_application_messages_in_progress">清空中…</string>
+    <string name="clear_application_messages_success">已清空该应用的全部消息</string>
+    <string name="clear_application_messages_failure">清空失败：%1$s</string>
+    <string name="clear_messages_confirm">清空</string>
+    <string name="application_messages_empty">该应用暂无消息</string>
+    <string name="application_messages_load_failed">消息加载失败</string>
+    <string name="application_messages_load_failed_detail">消息加载失败：%1$s</string>
+    <string name="retry">重试</string>
+    <string name="cancel">取消</string>
+    <string name="unknown_error">未知错误</string>
+    <string name="pull_to_refresh">下拉刷新</string>
+    <string name="release_to_refresh">松开刷新</string>
+    <string name="refreshing">正在刷新…</string>
+    <string name="refresh_complete">刷新完成</string>
 </resources>

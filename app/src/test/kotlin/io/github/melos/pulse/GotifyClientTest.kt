@@ -46,6 +46,23 @@ class GotifyClientTest {
     }
 
     @Test
+    fun `按应用分页读取消息走应用消息接口`() = runBlocking {
+        enqueue(
+            """{"paging":{"size":1,"limit":50,"since":41},"messages":[
+                {"id":42,"appid":7,"message":"hello","date":"2026-08-08T10:00:42Z"}]}"""
+        )
+
+        val page = client().applicationMessages(appId = 7, limit = 50, since = 42)
+        val request = server.takeRequest()
+
+        assertEquals("GET", request.method)
+        assertEquals("test-token", request.getHeader("X-Gotify-Key"))
+        assertEquals("/application/7/message?limit=50&since=42", request.path)
+        assertEquals(listOf(42L), page.messages.map { it.id })
+        assertEquals(41L, page.paging.since)
+    }
+
+    @Test
     fun `状态401映射为unauthorized`() = runBlocking {
         enqueue("{}", 401)
         try {

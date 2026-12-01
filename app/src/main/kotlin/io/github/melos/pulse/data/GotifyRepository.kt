@@ -7,6 +7,7 @@ import io.github.melos.pulse.net.GotifyClient
 import io.github.melos.pulse.net.GotifyError
 import io.github.melos.pulse.notify.FocusLog
 import io.github.melos.pulse.notify.NotificationService
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -56,6 +57,13 @@ data class UiState(
 
     fun appName(appid: Long): String = apps[appid]?.name ?: "应用 $appid"
 }
+
+data class ApplicationMessagePage(
+    val messages: List<GotifyMessage>,
+    val nextSince: Long?,
+    val hasMore: Boolean,
+    val warning: String? = null
+)
 
 /**
  * 唯一数据源，Application 级单例。
@@ -355,6 +363,60 @@ class GotifyRepository(
         }
     }
 
+    /** 按应用分页读取消息；在线时以服务器分页为准并写入本地缓存，离线时退回缓存页。 */
+    suspend fun applicationMessagePage(
+        appId: Long,
+        since: Long?,
+        limit: Int = PAGE_SIZE
+    ): Result<ApplicationMessagePage> = mutex.withLock {
+        val cached = cachedApplicationMessagePage(appId, since, limit)
+        val api = client ?: return@withLock Result.success(cached)
+        try {
+            val response = api.applicationMessages(appId = appId, limit = limit, since = since)
+            messageDao.insertAll(response.messages)
+            totalMessages = messageDao.count()
+            messageAppIds = messageDao.appIds()
+            publish()
+
+            val nextSince = response.paging.since ?: response.messages.lastOrNull()?.id
+            Result.success(
+                ApplicationMessagePage(
+                    messages = response.messages,
+                    nextSince = nextSince,
+                    hasMore = response.messages.size >= limit && nextSince != since
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            FocusLog.trace("repo", "应用消息加载失败 app=$appId")
+            if (cached.messages.isNotEmpty()) {
+                Result.success(cached.copy(warning = e.message ?: "网络错误"))
+            } else {
+                Result.failure(e)
+            }
+        }
+    }
+
+    /** 详情页使用：优先命中内存窗口，否则从消息库读取完整缓存消息。 */
+    suspend fun findMessage(messageId: Long): GotifyMessage? = mutex.withLock {
+        store.messages.firstOrNull { it.id == messageId } ?: messageDao.message(messageId)
+    }
+
+    private fun cachedApplicationMessagePage(
+        appId: Long,
+        since: Long?,
+        limit: Int
+    ): ApplicationMessagePage {
+        val cached = messageDao.page(limit = limit + 1, beforeId = since, appIds = setOf(appId))
+        val messages = cached.take(limit)
+        return ApplicationMessagePage(
+            messages = messages,
+            nextSince = messages.lastOrNull()?.id,
+            hasMore = cached.size > limit
+        )
+    }
+
     /** 导出用：库里的全部消息（按 id 降序） */
     suspend fun exportMessages(): List<GotifyMessage> = messageDao.all()
 
@@ -572,19 +634,21 @@ class GotifyRepository(
     }
 
     /** 清空某个应用下的全部消息（DELETE /application/{id}/message） */
-    suspend fun clearApplicationMessages(appId: Long): Result<Int> = mutex.withLock {
+    suspend fun clearApplicationMessages(appId: Long): Result<Unit> = mutex.withLock {
         val api = client ?: return@withLock Result.failure(IllegalStateException("未连接到服务器"))
+        val notificationIds = messageDao.idsByApp(appId)
         try {
             api.deleteApplicationMessages(appId)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             return@withLock Result.failure(e)
         }
-        val removed = messageDao.removeByApp(appId)
-        store.removeWhere { it.appid == appId }
-        totalMessages = messageDao.count()
-        messageAppIds = messageDao.appIds()
+        messageDao.removeByApp(appId)
+        notificationIds.forEach(notifier::cancelMessage)
+        reloadWindow()
         publish()
-        Result.success(removed)
+        Result.success(Unit)
     }
 
     /**

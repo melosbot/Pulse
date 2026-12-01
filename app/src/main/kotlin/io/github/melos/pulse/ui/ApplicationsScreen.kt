@@ -46,7 +46,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
@@ -59,7 +64,6 @@ import coil3.request.ImageRequest
 import io.github.melos.pulse.data.ConnectionState
 import io.github.melos.pulse.data.UiState
 import io.github.melos.pulse.model.GotifyApplication
-import io.github.melos.pulse.net.GotifyError
 import io.github.melos.pulse.notify.FocusLog
 import io.github.melos.pulse.ui.components.DialogBackHandler
 import io.github.melos.pulse.ui.components.GotifyDialog
@@ -70,8 +74,6 @@ import io.github.melos.pulse.ui.components.TopBarIconButton
 import io.github.melos.pulse.ui.components.gotifyBackdrop
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
@@ -84,15 +86,15 @@ import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.glass.Add
 import top.yukonga.miuix.kmp.icon.glass.Copy
-import top.yukonga.miuix.kmp.icon.glass.Delete
 import top.yukonga.miuix.kmp.icon.glass.Edit
-import top.yukonga.miuix.kmp.icon.glass.ImageFill
+import top.yukonga.miuix.kmp.icon.glass.ListView
 import top.yukonga.miuix.kmp.icon.glass.Store
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.text.font.FontWeight
 import io.github.melos.pulse.ui.components.LocalIsTopRoute
 import io.github.melos.pulse.ui.components.supportsGlass
+import io.github.melos.pulse.R
 import top.yukonga.miuix.kmp.glass.GlassPopupAnchor
 import top.yukonga.miuix.kmp.glass.GlassPopupItem
 import top.yukonga.miuix.kmp.glass.GlassTransformPopup
@@ -114,8 +116,8 @@ private data class AppDraft(
 /**
  * 「应用」页：一台手机上管理服务器里的 Gotify 应用。
  *
- * 卡片按 HyperOS「订阅管理」的排布：标题行 + 分隔线 + 元信息（描述 / 创建于 / 最近使用），
- * 右下角三个圆形动作——轮换 Token、上传头像、删除；点卡片进编辑。
+ * 卡片按 HyperOS「订阅管理」的排布：标题行 + 分隔线 + 元信息（描述 / 创建于 / 最近使用）；
+ * 点头像上传新图，右下角提供消息列表与编辑入口。
  * 所有写操作都是 suspend 回调，界面只负责等结果，IO 在仓库层。
  */
 @Composable
@@ -128,7 +130,7 @@ fun ApplicationsScreen(
     onCreate: suspend (String, String, Int) -> Result<GotifyApplication>,
     onUpdate: suspend (Long, String, String, Int) -> Result<Unit>,
     onUploadImage: suspend (Long, Uri) -> Result<Unit>,
-    onClearMessages: suspend (Long) -> Result<Int>,
+    onOpenMessages: (Long) -> Unit,
     onReorder: suspend (List<Long>) -> Result<Unit>,
     /** 双击 tab/顶栏时由外壳递增；本页据此回到顶部 */
     scrollToTopSignal: Int = 0,
@@ -413,6 +415,7 @@ fun ApplicationsScreen(
                                     uploadTargetId = app.id
                                     pickImage()
                                 },
+                                onOpenMessages = { onOpenMessages(app.id) },
                             )
                         }
                     }
@@ -432,14 +435,6 @@ fun ApplicationsScreen(
                 backdrop = backdrop,
                 onDismiss = closeDialog,
                 onDismissFinished = { if (!dialogVisible) activeDialog = null },
-                onClearMessages = {
-                    val id = current.id ?: return@AppEditDialog
-                    scope.launch {
-                        onClearMessages(id)
-                            .onSuccess { onMessage("已清空该应用的 $it 条消息") }
-                            .onFailure { onMessage("清空失败：${it.message}") }
-                    }
-                },
                 onCopyToken = {
                     clipboard?.setPrimaryClip(ClipData.newPlainText("应用 Token", current.token))
                     onMessage("已复制应用 Token")
@@ -570,7 +565,7 @@ private fun rememberImagePickerLauncher(onPicked: (Uri) -> Unit): () -> Unit {
 
 /**
  * 单个应用卡片。结构对齐 HyperOS「订阅管理」：标题行 / 分隔线 / 元信息 + 圆形动作。
- * 头像用应用图片，没有就用占位图标；点卡片进编辑。
+ * 头像用应用图片，没有就用占位图标；点头像换图，列表按钮查看消息，编辑走显式按钮。
  */
 @Composable
 private fun ApplicationCard(
@@ -580,7 +575,8 @@ private fun ApplicationCard(
     uploading: Boolean,
     modifier: Modifier = Modifier,
     onEdit: () -> Unit,
-    onUploadImage: () -> Unit
+    onUploadImage: () -> Unit,
+    onOpenMessages: () -> Unit
 ) {
     val createdAt = remember(app.createdAt) { formatAppTime(app.createdAt) }
     val lastUsed = remember(app.lastUsed) { formatAppTime(app.lastUsed) }
@@ -592,7 +588,13 @@ private fun ApplicationCard(
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                AppAvatar(app = app, serverURL = serverURL, revision = imageRevision, uploading = uploading)
+                AppAvatar(
+                    app = app,
+                    serverURL = serverURL,
+                    revision = imageRevision,
+                    uploading = uploading,
+                    onClick = onUploadImage
+                )
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -655,10 +657,9 @@ private fun ApplicationCard(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     RoundActionButton(
-                        icon = MiuixIcons.Glass.ImageFill,
-                        description = "上传头像",
-                        enabled = !uploading,
-                        onClick = onUploadImage
+                        icon = MiuixIcons.Glass.ListView,
+                        description = stringResource(R.string.view_application_messages),
+                        onClick = onOpenMessages
                     )
                     RoundActionButton(
                         icon = MiuixIcons.Glass.Edit,
@@ -677,41 +678,55 @@ private fun AppAvatar(
     app: GotifyApplication,
     serverURL: String,
     revision: Int,
-    uploading: Boolean
+    uploading: Boolean,
+    onClick: () -> Unit
 ) {
     val url = remember(app.image, serverURL, revision) {
         appImageUrl(serverURL, app.image)?.let { "$it#v$revision" }
     }
-    Box(
-        modifier = Modifier
-            .size(40.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(MiuixTheme.colorScheme.secondaryContainerVariant),
-        contentAlignment = Alignment.Center
+    val avatarDescription = stringResource(R.string.change_application_avatar)
+    IconButton(
+        onClick = { if (!uploading) onClick() },
+        modifier = Modifier.semantics {
+            contentDescription = avatarDescription
+            if (uploading) disabled()
+        },
+        backgroundColor = Color.Transparent,
+        cornerRadius = 8.dp,
+        minWidth = 40.dp,
+        minHeight = 40.dp
     ) {
-        if (url != null) {
-            AsyncImage(
-                model = ImageRequest.Builder(LocalContext.current).data(url).build(),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
-        } else {
-            Icon(
-                imageVector = MiuixIcons.Glass.Store,
-                contentDescription = null,
-                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                modifier = Modifier.size(22.dp)
-            )
-        }
-        if (uploading) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(MiuixTheme.colorScheme.surface.copy(alpha = 0.6f)),
-                contentAlignment = Alignment.Center
-            ) {
-                top.yukonga.miuix.kmp.basic.CircularProgressIndicator(size = 18.dp, strokeWidth = 2.dp)
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(MiuixTheme.colorScheme.secondaryContainerVariant),
+            contentAlignment = Alignment.Center
+        ) {
+            if (url != null) {
+                AsyncImage(
+                    model = ImageRequest.Builder(LocalContext.current).data(url).build(),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Icon(
+                    imageVector = MiuixIcons.Glass.Store,
+                    contentDescription = null,
+                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+            if (uploading) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MiuixTheme.colorScheme.surface.copy(alpha = 0.6f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    top.yukonga.miuix.kmp.basic.CircularProgressIndicator(size = 18.dp, strokeWidth = 2.dp)
+                }
             }
         }
     }
@@ -722,12 +737,10 @@ private fun AppAvatar(
 private fun RoundActionButton(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     description: String,
-    enabled: Boolean = true,
-    tint: androidx.compose.ui.graphics.Color = MiuixTheme.colorScheme.onSurfaceSecondary,
     onClick: () -> Unit
 ) {
     IconButton(
-        onClick = { if (enabled) onClick() },
+        onClick = onClick,
         backgroundColor = MiuixTheme.colorScheme.secondaryContainerVariant,
         cornerRadius = 20.dp,
         minWidth = 40.dp,
@@ -736,7 +749,7 @@ private fun RoundActionButton(
         Icon(
             imageVector = icon,
             contentDescription = description,
-            tint = if (enabled) tint else MiuixTheme.colorScheme.disabledOnSurface,
+            tint = MiuixTheme.colorScheme.onSurfaceSecondary,
             modifier = Modifier.size(18.dp)
         )
     }
@@ -758,7 +771,6 @@ private fun AppEditDialog(
     onDismiss: () -> Unit,
     onDismissFinished: () -> Unit,
     onCopyToken: () -> Unit,
-    onClearMessages: () -> Unit,
     onConfirm: (String, String, Int) -> Unit
 ) {
     val nameFocus = remember { FocusRequester() }
@@ -833,16 +845,6 @@ private fun AppEditDialog(
                         )
                     }
                 }
-            }
-            if (draft.id != null) {
-                Spacer(Modifier.height(12.dp))
-                TextButton(
-                    text = "清空该应用的消息",
-                    onClick = onClearMessages,
-                    modifier = Modifier.fillMaxWidth(),
-                    minWidth = 0.dp,
-                    colors = ButtonDefaults.textButtonColors(textColor = MiuixTheme.colorScheme.error)
-                )
             }
             Spacer(Modifier.height(24.dp))
             GotifyDialogActions(
@@ -946,7 +948,7 @@ private fun ApplicationsHint(connection: ConnectionState, contentPadding: Paddin
     }
 }
 
-/** 应用页的弹窗身份：编辑（带草稿）或删除 */
+/** 应用页的弹窗身份：新建或编辑（带草稿） */
 private sealed interface AppDialog {
     data class Edit(val draft: AppDraft) : AppDialog
 }

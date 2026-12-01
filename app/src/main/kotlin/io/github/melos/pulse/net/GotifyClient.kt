@@ -158,6 +158,16 @@ class GotifyClient(
             since?.let { builder.addQueryParameter("since", it.toString()) }
         }
 
+    /** 按应用分页读取消息（GET /application/{id}/message），since 向更旧方向翻页。 */
+    suspend fun applicationMessages(
+        appId: Long,
+        limit: Int = 100,
+        since: Long? = null
+    ): PagedMessages = get("application/$appId/message") { builder ->
+        builder.addQueryParameter("limit", limit.toString())
+        since?.let { builder.addQueryParameter("since", it.toString()) }
+    }
+
     /**
      * 重连补拉：Gotify 的 since 语义是「返回 id 小于 since 的消息」（往旧翻页），
      * 所以从最新页往回翻，直到覆盖已知的 afterID 或翻满 maxPages 页。

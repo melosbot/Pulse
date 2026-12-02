@@ -1,10 +1,10 @@
 # 当前进度
 
-更新于 2026-12-01（Pulse 1.5.0：设置页改版、主题设置与正文链接识别）
+更新于 2026-12-02（Pulse 1.5.0：通知卡片布局与 Miuix 符号图标迁移）
 
 ## 状态
 
-Pulse 已经是一个可用的独立 Android Gotify 客户端：实时接收、全量缓存、消息/应用/设置三 tab、通知与验证码上岛、发布流水线都已实现。本轮补齐应用卡片头像点击上传、应用消息分页列表与该应用消息清空入口；品牌与包名已统一为 `io.github.melos.pulse`。
+Pulse 已经是一个可用的独立 Android Gotify 客户端：实时接收、全量缓存、消息/应用/设置三 tab、通知与验证码上岛、发布流水线都已实现。本轮补齐通知卡片两行摘要布局、指定 Miuix tab 图标与符号字重；品牌与包名已统一为 `io.github.melos.pulse`。
 
 - 主代码：33 个 Kotlin 文件 / 9360 行
 - 测试：122 个用例 / 1588 行（其中 5 个集成测试默认跳过）
@@ -12,6 +12,13 @@ Pulse 已经是一个可用的独立 Android Gotify 客户端：实时接收、�
 - 生产依赖：Miuix、Compose、OkHttp、kotlinx-serialization、DataStore、commonmark-java、Coil
 
 ## 已完成
+
+### 通知卡片与 Miuix 符号图标（2026-12-02）
+
+- 通知卡片取消内容区贯穿整高的左右分栏：标题与来源图标同处上行，正文摘要分为两行，时间戳固定在右下角，摘要可延伸到时间戳左侧。
+- Miuix 依赖统一升级到 `0.9.5-rc03`，以官方 `miuix-icons-symbol` 替换旧 extended/glass/basic 图标 API。
+- 底部 tab 改用 `NotificationReminders`、`OuterScreenApps`、`AppSettings`；应用卡片的 ListView/Edit 与通知详情复制验证码使用 `Regular`（wght=330）符号字重。
+- 所有现存旧图标引用已迁移，低版本顶栏、玻璃弹层和普通回退路径继续共用同一套符号图标。
 
 ### 品牌与工程身份（2026-11-30）
 
@@ -93,8 +100,9 @@ Pulse 已经是一个可用的独立 Android Gotify 客户端：实时接收、�
 
 本轮已执行：
 
-- `scripts/test.sh`：全部 JVM 单元测试通过（新增 `SettingsLogicTest`，覆盖多服务器生命周期/迁移、免打扰时段、主题与动态取色模式解析、时间格式化；5 个集成测试因未设 `GOTIFY_E2E` 默认跳过）
-- `scripts/build.sh lintDebug`：debug APK 构建与 Android Lint 全部通过（`app/build/outputs/apk/debug/app-debug.apk`，22 MB）
+- `scripts/test.sh`：JVM 单元测试构建与执行通过；5 个集成测试因未设 `GOTIFY_E2E` 默认跳过。
+- `scripts/build.sh lintDebug`：debug APK 构建与 Android Lint 全部通过（`app/build/outputs/apk/debug/app-debug.apk`，22 MB）。
+- `git diff --check`：通过。
 
 未执行：
 

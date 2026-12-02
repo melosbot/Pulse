@@ -14,7 +14,7 @@ val releaseKeystore: String? = System.getenv("PULSE_KEYSTORE")
 
 android {
     namespace = "io.github.melos.pulse"
-    // Miuix 0.9.5-rc02 的 AAR 声明 minCompileSdk=37 / minCompileMinorSdk=2，
+    // Miuix 0.9.5-rc03 的 AAR 声明 minCompileSdk=37 / minCompileMinorSdk=2，
     // 必须用 AGP 9 的 compileSdk 块表达 37.2，写 compileSdk = 37 会被拒绝。
     compileSdk {
         version = release(37) { minorApiLevel = 2 }
@@ -98,11 +98,11 @@ dependencies {
     // Compose 版本必须 ≥ Miuix 内部依赖的 1.13.0-rc01，否则 Gradle 会把它升回 rc01。
     // 不再使用 compose-bom：BOM 停留在 1.8，混用会让 ui 与 foundation 版本打架。
     val composeVersion = "1.13.0"
-    val miuixVersion = "0.9.5-rc02"
+    val miuixVersion = "0.9.5-rc03"
 
     implementation("androidx.core:core-ktx:1.16.0")
     implementation("androidx.activity:activity-compose:1.13.0")
-    // lifecycle 2.11.0 / serialization 1.13.0 是 miuix-nav 0.9.5-rc02 自身要求的版本，
+    // lifecycle 2.11.0 / serialization 1.13.0 是 miuix-nav 0.9.5-rc03 自身要求的版本，
     // 显式写出来，避免依赖被静默升级（AGP 9 的依赖校验对版本漂移很敏感）
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.11.0")
     implementation("androidx.lifecycle:lifecycle-service:2.11.0")
@@ -115,9 +115,8 @@ dependencies {
 
     implementation("top.yukonga.miuix.kmp:miuix-ui-android:$miuixVersion")
     implementation("top.yukonga.miuix.kmp:miuix-preference-android:$miuixVersion")
-    implementation("top.yukonga.miuix.kmp:miuix-icons-android:$miuixVersion")
-    // 512 个玻璃图标（含 MarkAllAsRead / MarkAsRead / GridView 等 miuix-icons 里没有的字形）
-    implementation("top.yukonga.miuix.kmp:miuix-glass-icons-android:$miuixVersion")
+    // 统一变量符号图标库：替代旧 miuix-icons / miuix-glass-icons，支持连续 wght 字重。
+    implementation("top.yukonga.miuix.kmp:miuix-icons-symbol:$miuixVersion")
     // 玻璃顶栏 / 玻璃按钮（miuix-blur 的 minSdk 是 33，manifest 里 overrideLibrary 放行，
     // 运行时用 Build.VERSION 判断，低于 33 回退普通顶栏）
     implementation("top.yukonga.miuix.kmp:miuix-glass-android:$miuixVersion")

@@ -67,7 +67,6 @@ import io.github.melos.pulse.ui.markdown.MarkdownBody
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.icon.glass.Copy
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Scaffold
@@ -80,9 +79,12 @@ import top.yukonga.miuix.kmp.glass.GlassTransformPopup
 import top.yukonga.miuix.kmp.glass.glassPopupAnchor
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
-import top.yukonga.miuix.kmp.icon.glass.More
-import top.yukonga.miuix.kmp.icon.glass.Store
+import top.yukonga.miuix.kmp.icon.symbol.Back
+import top.yukonga.miuix.kmp.icon.symbol.Copy
+import top.yukonga.miuix.kmp.icon.symbol.More
+import top.yukonga.miuix.kmp.icon.symbol.Store
+import top.yukonga.miuix.kmp.symbol.SymbolWeights
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
@@ -142,14 +144,14 @@ fun MessageDetailScreen(
                     navigationIcon = {
                         TopBarIconButton(
                             onClick = onBack,
-                            icon = MiuixIcons.Back,
+                            icon = MiuixIcons.Symbol.Back,
                             contentDescription = "返回"
                         )
                     },
                     actions = {
                         TopBarIconButton(
                             onClick = { showMore = true },
-                            icon = MiuixIcons.Glass.More,
+                            icon = MiuixIcons.Symbol.More,
                             contentDescription = "更多",
                             modifier = Modifier.glassPopupAnchor(moreAnchor, cornerRadius = 20.dp)
                         )
@@ -368,7 +370,7 @@ private fun AppAvatarSmall(app: GotifyApplication?, baseUrl: String?) {
             )
         } else {
             Icon(
-                imageVector = MiuixIcons.Glass.Store,
+                painter = rememberSymbolPainter(MiuixIcons.Symbol.Store, weight = SymbolWeights.Regular),
                 contentDescription = null,
                 tint = scheme.onSurfaceVariantSummary,
                 modifier = Modifier.size(12.dp)
@@ -485,7 +487,7 @@ private fun VerificationCodeRow(code: String, onCopy: () -> Unit) {
             minHeight = 40.dp
         ) {
             Icon(
-                imageVector = MiuixIcons.Glass.Copy,
+                painter = rememberSymbolPainter(MiuixIcons.Symbol.Copy, weight = SymbolWeights.Regular),
                 contentDescription = "复制验证码",
                 modifier = Modifier.size(18.dp),
                 tint = MiuixTheme.colorScheme.onSurfaceSecondary
@@ -512,7 +514,7 @@ private fun BoxScope.MorePopup(
         anchorContent = {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Icon(
-                    imageVector = MiuixIcons.Glass.More,
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.More, weight = SymbolWeights.Regular),
                     contentDescription = null,
                     tint = MiuixTheme.colorScheme.onSurface
                 )

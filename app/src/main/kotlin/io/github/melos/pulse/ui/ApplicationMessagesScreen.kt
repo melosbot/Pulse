@@ -48,8 +48,8 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
-import top.yukonga.miuix.kmp.icon.glass.Delete
+import top.yukonga.miuix.kmp.icon.symbol.Back
+import top.yukonga.miuix.kmp.icon.symbol.Delete
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
@@ -205,14 +205,14 @@ fun ApplicationMessagesScreen(
                     navigationIcon = {
                         TopBarIconButton(
                             onClick = onBack,
-                            icon = MiuixIcons.Back,
+                            icon = MiuixIcons.Symbol.Back,
                             contentDescription = stringResource(R.string.navigate_back)
                         )
                     },
                     actions = {
                         TopBarIconButton(
                             onClick = { if (!clearing) openClearDialog() },
-                            icon = MiuixIcons.Glass.Delete,
+                            icon = MiuixIcons.Symbol.Delete,
                             contentDescription = stringResource(R.string.clear_application_messages)
                         )
                     }

@@ -53,7 +53,7 @@ import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
+import top.yukonga.miuix.kmp.icon.symbol.Back
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleClip
@@ -93,7 +93,7 @@ fun ThemeSettingsScreen(
                 navigationIcon = {
                     TopBarIconButton(
                         onClick = onBack,
-                        icon = MiuixIcons.Back,
+                        icon = MiuixIcons.Symbol.Back,
                         contentDescription = stringResource(R.string.navigate_back)
                     )
                 }

@@ -19,15 +19,26 @@ import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassNavigationBar
 import top.yukonga.miuix.kmp.glass.GlassNavigationItem
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.GridView
-import top.yukonga.miuix.kmp.icon.glass.NotificationOutline
-import top.yukonga.miuix.kmp.icon.glass.SettingsOutline
+import top.yukonga.miuix.kmp.icon.symbol.AppSettings
+import top.yukonga.miuix.kmp.icon.symbol.NotificationReminders
+import top.yukonga.miuix.kmp.icon.symbol.OuterScreenApps
+import top.yukonga.miuix.kmp.symbol.SymbolWeights
+import top.yukonga.miuix.kmp.symbol.toImageVector
 
 /** 首页的三个 tab；顺序就是 tab 栏的 selectedIndex */
 enum class HomeTab(val label: String, val icon: ImageVector) {
-    Notifications("通知", MiuixIcons.Glass.NotificationOutline),
-    Applications("应用", MiuixIcons.Glass.GridView),
-    Settings("设置", MiuixIcons.Glass.SettingsOutline)
+    Notifications(
+        "通知",
+        MiuixIcons.Symbol.NotificationReminders.toImageVector(weight = SymbolWeights.Regular)
+    ),
+    Applications(
+        "应用",
+        MiuixIcons.Symbol.OuterScreenApps.toImageVector(weight = SymbolWeights.Regular)
+    ),
+    Settings(
+        "设置",
+        MiuixIcons.Symbol.AppSettings.toImageVector(weight = SymbolWeights.Regular)
+    )
 }
 
 /**

@@ -106,9 +106,11 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Edit
-import top.yukonga.miuix.kmp.icon.glass.Hide
-import top.yukonga.miuix.kmp.icon.glass.Show
+import top.yukonga.miuix.kmp.icon.symbol.Edit
+import top.yukonga.miuix.kmp.icon.symbol.Hide
+import top.yukonga.miuix.kmp.icon.symbol.Show
+import top.yukonga.miuix.kmp.symbol.SymbolWeights
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -607,7 +609,7 @@ private fun ServerProfileRow(
         ),
         endActions = {
             GlassActionIconButton(
-                icon = MiuixIcons.Glass.Edit,
+                icon = MiuixIcons.Symbol.Edit,
                 contentDescription = stringResource(R.string.server_edit),
                 onClick = onEdit
             )
@@ -747,7 +749,10 @@ private fun ServerEditorSheet(
                     {
                         IconButton(onClick = { tokenVisible = !tokenVisible }) {
                             Icon(
-                                imageVector = if (tokenVisible) MiuixIcons.Glass.Hide else MiuixIcons.Glass.Show,
+                                painter = rememberSymbolPainter(
+                                    if (tokenVisible) MiuixIcons.Symbol.Hide else MiuixIcons.Symbol.Show,
+                                    weight = SymbolWeights.Regular
+                                ),
                                 contentDescription = stringResource(
                                     if (tokenVisible) R.string.hide_client_token else R.string.show_client_token
                                 ),

@@ -9,6 +9,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
@@ -52,9 +53,11 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
@@ -96,15 +99,18 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Messages
-import top.yukonga.miuix.kmp.icon.extended.Search
-import top.yukonga.miuix.kmp.icon.extended.Settings
-import top.yukonga.miuix.kmp.icon.glass.Close
-import top.yukonga.miuix.kmp.icon.glass.Delete
-import top.yukonga.miuix.kmp.icon.glass.Filter
-import top.yukonga.miuix.kmp.icon.glass.MarkAllAsRead
-import top.yukonga.miuix.kmp.icon.glass.SelectAll
-import top.yukonga.miuix.kmp.icon.glass.Store
+import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.Delete
+import top.yukonga.miuix.kmp.icon.symbol.Filter
+import top.yukonga.miuix.kmp.icon.symbol.MarkAllAsRead
+import top.yukonga.miuix.kmp.icon.symbol.Messages
+import top.yukonga.miuix.kmp.icon.symbol.Search
+import top.yukonga.miuix.kmp.icon.symbol.SelectAll
+import top.yukonga.miuix.kmp.icon.symbol.Settings
+import top.yukonga.miuix.kmp.icon.symbol.Store
+import top.yukonga.miuix.kmp.symbol.SymbolWeights
+import top.yukonga.miuix.kmp.symbol.VariableSymbol
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.CheckboxPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -240,7 +246,7 @@ fun NotificationsScreen(
                                 selectionMode = false
                                 selectedIds = emptySet()
                             },
-                            icon = MiuixIcons.Glass.Close,
+                            icon = MiuixIcons.Symbol.Close1,
                             contentDescription = "退出多选"
                         )
                     }
@@ -257,20 +263,20 @@ fun NotificationsScreen(
                                     messages.map { it.id }.toSet()
                                 }
                             },
-                            icon = MiuixIcons.Glass.SelectAll,
+                            icon = MiuixIcons.Symbol.SelectAll,
                             contentDescription = "全选"
                         )
                         Spacer(Modifier.width(8.dp))
                         TopBarIconButton(
                             onClick = { openDialog(NotifDialog.DeleteMany(selectedIds.size)) },
-                            icon = MiuixIcons.Glass.Delete,
+                            icon = MiuixIcons.Symbol.Delete,
                             contentDescription = "删除"
                         )
                     } else {
                         if (state.hasUnread) {
                             TopBarIconButton(
                                 onClick = onMarkAllRead,
-                                icon = MiuixIcons.Glass.MarkAllAsRead,
+                                icon = MiuixIcons.Symbol.MarkAllAsRead,
                                 contentDescription = "全部标为已读"
                             )
                         }
@@ -284,7 +290,7 @@ fun NotificationsScreen(
                         ) {
                             TopBarIconButton(
                                 onClick = { showFilter = !showFilter },
-                                icon = MiuixIcons.Glass.Filter,
+                                icon = MiuixIcons.Symbol.Filter,
                                 contentDescription = "筛选来源",
                                 modifier = Modifier.glassPopupAnchor(filterAnchor, cornerRadius = 20.dp)
                             )
@@ -650,38 +656,96 @@ internal fun MessageCard(
 
                 Spacer(Modifier.height(6.dp))
 
-                Box(Modifier.fillMaxWidth()) {
-                    Text(
-                        text = preview,
-                        style = MiuixTheme.textStyles.body2,
-                        color = scheme.onSurfaceVariantSummary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(end = previewEndPadding)
-                    )
-                    Row(
-                        modifier = Modifier.align(Alignment.BottomEnd),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (isUnread) {
-                            Box(
-                                Modifier
-                                    .size(6.dp)
-                                    .background(scheme.primary, CircleShape)
-                            )
-                            Spacer(Modifier.width(6.dp))
-                        }
-                        Text(
-                            text = timeText,
-                            style = timeStyle,
-                            color = scheme.onSurfaceVariantSummary,
-                            maxLines = 1
+                val previewStyle = MiuixTheme.textStyles.body2
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val previewLayout = remember(preview, previewStyle, constraints.maxWidth, measurer) {
+                        measurer.measure(
+                            text = preview,
+                            style = previewStyle,
+                            constraints = Constraints(maxWidth = constraints.maxWidth),
+                            maxLines = 2,
+                            overflow = TextOverflow.Clip
                         )
+                    }
+                    val firstLineEnd = if (previewLayout.lineCount > 1) {
+                        previewLayout.getLineEnd(0, visibleEnd = false).coerceIn(0, preview.length)
+                    } else {
+                        preview.length
+                    }
+                    val firstLine = preview.substring(0, firstLineEnd).trimEnd()
+                    val secondLine = preview.substring(firstLineEnd).trimStart()
+
+                    Column(Modifier.fillMaxWidth()) {
+                        if (secondLine.isNotEmpty()) {
+                            Text(
+                                text = firstLine,
+                                style = previewStyle,
+                                color = scheme.onSurfaceVariantSummary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Clip,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            MessagePreviewLine(
+                                text = secondLine,
+                                timeText = timeText,
+                                isUnread = isUnread,
+                                previewEndPadding = previewEndPadding,
+                                timeStyle = timeStyle
+                            )
+                        } else {
+                            MessagePreviewLine(
+                                text = preview,
+                                timeText = timeText,
+                                isUnread = isUnread,
+                                previewEndPadding = previewEndPadding,
+                                timeStyle = timeStyle
+                            )
+                        }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun MessagePreviewLine(
+    text: String,
+    timeText: String,
+    isUnread: Boolean,
+    previewEndPadding: Dp,
+    timeStyle: TextStyle
+) {
+    val scheme = MiuixTheme.colorScheme
+    Box(Modifier.fillMaxWidth()) {
+        Text(
+            text = text,
+            style = MiuixTheme.textStyles.body2,
+            color = scheme.onSurfaceVariantSummary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(end = previewEndPadding)
+        )
+        Row(
+            modifier = Modifier.align(Alignment.BottomEnd),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (isUnread) {
+                Box(
+                    Modifier
+                        .size(6.dp)
+                        .background(scheme.primary, CircleShape)
+                )
+                Spacer(Modifier.width(6.dp))
+            }
+            Text(
+                text = timeText,
+                style = timeStyle,
+                color = scheme.onSurfaceVariantSummary,
+                maxLines = 1
+            )
         }
     }
 }
@@ -727,7 +791,7 @@ private fun SourceBadge(
                 )
             } else {
                 Icon(
-                    imageVector = MiuixIcons.Glass.Store,
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Store, weight = SymbolWeights.Regular),
                     contentDescription = null,
                     tint = MiuixTheme.colorScheme.onSurfaceContainerVariant,
                     modifier = Modifier.size(14.dp)
@@ -771,7 +835,7 @@ private fun NoSearchResult(
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            EmptyStateIcon(MiuixIcons.Search, tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            EmptyStateIcon(MiuixIcons.Symbol.Search, tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
             Spacer(Modifier.height(20.dp))
             EmptyStateText(
                 title = if (byFilter) "该来源没有消息" else "没有匹配的消息",
@@ -826,7 +890,7 @@ private fun EmptyState(
                 }
 
                 ConnectionState.Connected -> {
-                    EmptyStateIcon(MiuixIcons.Messages)
+                    EmptyStateIcon(MiuixIcons.Symbol.Messages)
                     Spacer(Modifier.height(20.dp))
                     EmptyStateText(
                         title = "暂无消息",
@@ -841,7 +905,7 @@ private fun EmptyState(
                 }
 
                 is ConnectionState.Unconfigured -> {
-                    EmptyStateIcon(MiuixIcons.Settings)
+                    EmptyStateIcon(MiuixIcons.Symbol.Settings)
                     Spacer(Modifier.height(20.dp))
                     EmptyStateText(
                         title = "欢迎使用 Pulse",
@@ -858,7 +922,7 @@ private fun EmptyState(
                 }
 
                 is ConnectionState.Reconnecting -> {
-                    EmptyStateIcon(MiuixIcons.Messages, tint = gotifyColors.statusReconnecting)
+                    EmptyStateIcon(MiuixIcons.Symbol.Messages, tint = gotifyColors.statusReconnecting)
                     Spacer(Modifier.height(20.dp))
                     EmptyStateText(title = "正在重连", summary = connection.hint)
                     Spacer(Modifier.height(12.dp))
@@ -870,7 +934,7 @@ private fun EmptyState(
                 }
 
                 is ConnectionState.Failed -> {
-                    EmptyStateIcon(MiuixIcons.Settings, tint = MiuixTheme.colorScheme.error)
+                    EmptyStateIcon(MiuixIcons.Symbol.Settings, tint = MiuixTheme.colorScheme.error)
                     Spacer(Modifier.height(20.dp))
                     EmptyStateText(title = "连不上服务器", summary = connection.hint)
                     Spacer(Modifier.height(12.dp))
@@ -894,7 +958,7 @@ private fun EmptyState(
 
 @Composable
 private fun EmptyStateIcon(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: VariableSymbol,
     tint: Color = MiuixTheme.colorScheme.onSurfaceVariantSummary
 ) {
     Box(
@@ -904,7 +968,7 @@ private fun EmptyStateIcon(
         contentAlignment = Alignment.Center
     ) {
         Icon(
-            imageVector = icon,
+            painter = rememberSymbolPainter(icon, weight = SymbolWeights.Regular),
             contentDescription = null,
             tint = tint,
             modifier = Modifier.size(30.dp)
@@ -998,7 +1062,7 @@ private fun BoxScope.FilterPopup(
         anchorContent = {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Icon(
-                    imageVector = MiuixIcons.Glass.Filter,
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Filter, weight = SymbolWeights.Regular),
                     contentDescription = null,
                     tint = MiuixTheme.colorScheme.onSurface
                 )

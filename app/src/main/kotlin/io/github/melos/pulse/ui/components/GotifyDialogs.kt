@@ -13,7 +13,6 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -36,8 +35,11 @@ import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Close
-import top.yukonga.miuix.kmp.icon.glass.Ok
+import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.Ok
+import top.yukonga.miuix.kmp.symbol.SymbolWeights
+import top.yukonga.miuix.kmp.symbol.VariableSymbol
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
@@ -229,7 +231,7 @@ fun GotifySheetCloseButton(
         minHeight = GlassBottomSheetDefaults.ButtonSize
     ) {
         Icon(
-            imageVector = MiuixIcons.Glass.Close,
+            painter = rememberSymbolPainter(MiuixIcons.Symbol.Close1, weight = SymbolWeights.Regular),
             contentDescription = contentDescription,
             tint = MiuixTheme.colorScheme.onSurface
         )
@@ -250,7 +252,7 @@ fun GotifySheetConfirmButton(
         minHeight = GlassBottomSheetDefaults.ButtonSize
     ) {
         Icon(
-            imageVector = MiuixIcons.Glass.Ok,
+            painter = rememberSymbolPainter(MiuixIcons.Symbol.Ok, weight = SymbolWeights.Regular),
             contentDescription = contentDescription,
             tint = if (enabled) {
                 MiuixTheme.colorScheme.onSurface
@@ -319,13 +321,14 @@ fun GotifySheetActionButton(
  */
 @Composable
 fun GlassActionIconButton(
-    icon: ImageVector,
+    icon: VariableSymbol,
     contentDescription: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     size: Dp = 40.dp,
     iconSize: Dp = 18.dp
 ) {
+    val painter = rememberSymbolPainter(icon, weight = SymbolWeights.Regular)
     if (supportsGlass) {
         GlassIconButton(
             onClick = onClick,
@@ -334,7 +337,7 @@ fun GlassActionIconButton(
             size = size
         ) {
             Icon(
-                imageVector = icon,
+                painter = painter,
                 contentDescription = contentDescription,
                 tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
                 modifier = Modifier.size(iconSize)
@@ -350,7 +353,7 @@ fun GlassActionIconButton(
             minHeight = size
         ) {
             Icon(
-                imageVector = icon,
+                painter = painter,
                 contentDescription = contentDescription,
                 tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
                 modifier = Modifier.size(iconSize)

@@ -84,11 +84,15 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Add
-import top.yukonga.miuix.kmp.icon.glass.Copy
-import top.yukonga.miuix.kmp.icon.glass.Edit
-import top.yukonga.miuix.kmp.icon.glass.ListView
-import top.yukonga.miuix.kmp.icon.glass.Store
+import top.yukonga.miuix.kmp.icon.symbol.Add
+import top.yukonga.miuix.kmp.icon.symbol.Copy
+import top.yukonga.miuix.kmp.icon.symbol.Edit
+import top.yukonga.miuix.kmp.icon.symbol.ListView
+import top.yukonga.miuix.kmp.icon.symbol.Sort1
+import top.yukonga.miuix.kmp.icon.symbol.Store
+import top.yukonga.miuix.kmp.symbol.SymbolWeights
+import top.yukonga.miuix.kmp.symbol.VariableSymbol
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.text.font.FontWeight
@@ -100,7 +104,6 @@ import top.yukonga.miuix.kmp.glass.GlassPopupItem
 import top.yukonga.miuix.kmp.glass.GlassTransformPopup
 import top.yukonga.miuix.kmp.glass.glassPopupAnchor
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
-import top.yukonga.miuix.kmp.icon.glass.Sort
 import top.yukonga.miuix.kmp.preference.RadioButtonPreference
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
@@ -304,7 +307,7 @@ fun ApplicationsScreen(
                 actions = {
                     TopBarIconButton(
                         onClick = { showSort = true },
-                        icon = MiuixIcons.Glass.Sort,
+                        icon = MiuixIcons.Symbol.Sort1,
                         contentDescription = "排序方式",
                         modifier = Modifier.glassPopupAnchor(sortAnchor, cornerRadius = 20.dp)
                     )
@@ -317,7 +320,7 @@ fun ApplicationsScreen(
                                 onMessage("连上服务器后才能新建应用")
                             }
                         },
-                        icon = MiuixIcons.Glass.Add,
+                        icon = MiuixIcons.Symbol.Add,
                         contentDescription = "新建应用"
                     )
                 }
@@ -497,7 +500,7 @@ fun ApplicationsScreen(
                     }
                 ) {
                     Icon(
-                        imageVector = MiuixIcons.Glass.Copy,
+                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Copy, weight = SymbolWeights.Regular),
                         contentDescription = "复制 Token",
                         tint = MiuixTheme.colorScheme.primary,
                         modifier = Modifier.size(18.dp)
@@ -657,12 +660,12 @@ private fun ApplicationCard(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     RoundActionButton(
-                        icon = MiuixIcons.Glass.ListView,
+                        icon = MiuixIcons.Symbol.ListView,
                         description = stringResource(R.string.view_application_messages),
                         onClick = onOpenMessages
                     )
                     RoundActionButton(
-                        icon = MiuixIcons.Glass.Edit,
+                        icon = MiuixIcons.Symbol.Edit,
                         description = "编辑",
                         onClick = onEdit
                     )
@@ -712,7 +715,7 @@ private fun AppAvatar(
                 )
             } else {
                 Icon(
-                    imageVector = MiuixIcons.Glass.Store,
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Store, weight = SymbolWeights.Regular),
                     contentDescription = null,
                     tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     modifier = Modifier.size(22.dp)
@@ -735,7 +738,7 @@ private fun AppAvatar(
 /** 圆形动作按钮：Miuix IconButton 撑到 40.dp，底色用容器色，指针按压自带缩放反馈 */
 @Composable
 private fun RoundActionButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: VariableSymbol,
     description: String,
     onClick: () -> Unit
 ) {
@@ -747,7 +750,7 @@ private fun RoundActionButton(
         minHeight = 40.dp
     ) {
         Icon(
-            imageVector = icon,
+            painter = rememberSymbolPainter(icon, weight = SymbolWeights.Regular),
             contentDescription = description,
             tint = MiuixTheme.colorScheme.onSurfaceSecondary,
             modifier = Modifier.size(18.dp)
@@ -838,7 +841,7 @@ private fun AppEditDialog(
                     )
                     IconButton(onClick = onCopyToken) {
                         Icon(
-                            imageVector = MiuixIcons.Glass.Copy,
+                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Copy, weight = SymbolWeights.Regular),
                             contentDescription = "复制 Token",
                             tint = MiuixTheme.colorScheme.onSurfaceSecondary,
                             modifier = Modifier.size(18.dp)
@@ -880,7 +883,7 @@ private fun EmptyApplications(contentPadding: PaddingValues) {
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = MiuixIcons.Glass.Store,
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Store, weight = SymbolWeights.Regular),
                     contentDescription = null,
                     tint = MiuixTheme.colorScheme.primary,
                     modifier = Modifier.size(30.dp)
@@ -931,7 +934,7 @@ private fun ApplicationsHint(connection: ConnectionState, contentPadding: Paddin
                 top.yukonga.miuix.kmp.basic.CircularProgressIndicator(size = 32.dp, strokeWidth = 3.dp)
             } else {
                 Icon(
-                    imageVector = MiuixIcons.Glass.Store,
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Store, weight = SymbolWeights.Regular),
                     contentDescription = null,
                     tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     modifier = Modifier.size(40.dp)
@@ -979,7 +982,7 @@ private fun BoxScope.AppSortPopup(
         anchorContent = {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Icon(
-                    imageVector = MiuixIcons.Glass.Sort,
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Sort1, weight = SymbolWeights.Regular),
                     contentDescription = null,
                     tint = MiuixTheme.colorScheme.onSurface
                 )

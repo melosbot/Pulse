@@ -76,7 +76,9 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.basic.Check
+import top.yukonga.miuix.kmp.icon.symbol.Ok
+import top.yukonga.miuix.kmp.symbol.SymbolWeights
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.max
 import kotlin.math.min
@@ -567,7 +569,7 @@ private fun TaskMarker(checked: Boolean) {
     ) {
         if (checked) {
             Icon(
-                imageVector = MiuixIcons.Basic.Check,
+                painter = rememberSymbolPainter(MiuixIcons.Symbol.Ok, weight = SymbolWeights.Regular),
                 contentDescription = null,
                 tint = scheme.onPrimary,
                 modifier = Modifier.size(12.dp)

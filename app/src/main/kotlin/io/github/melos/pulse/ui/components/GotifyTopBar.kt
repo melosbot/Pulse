@@ -11,7 +11,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.ui.graphics.vector.ImageVector
+import top.yukonga.miuix.kmp.symbol.VariableSymbol
+import top.yukonga.miuix.kmp.symbol.SymbolWeights
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
@@ -145,17 +147,18 @@ fun GotifyTopBar(
 @Composable
 fun TopBarIconButton(
     onClick: () -> Unit,
-    icon: ImageVector,
+    icon: VariableSymbol,
     contentDescription: String,
     modifier: Modifier = Modifier
 ) {
+    val painter = rememberSymbolPainter(icon, weight = SymbolWeights.Regular)
     if (supportsGlass) {
         GlassIconButton(onClick = onClick, modifier = modifier) {
-            Icon(imageVector = icon, contentDescription = contentDescription)
+            Icon(painter = painter, contentDescription = contentDescription)
         }
     } else {
         IconButton(onClick = onClick, modifier = modifier) {
-            Icon(imageVector = icon, contentDescription = contentDescription)
+            Icon(painter = painter, contentDescription = contentDescription)
         }
     }
 }

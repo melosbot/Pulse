@@ -11,11 +11,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -45,6 +43,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -610,7 +612,6 @@ internal fun MessageCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(IntrinsicSize.Min)
                 .padding(start = 12.dp, end = 14.dp, top = 12.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -618,20 +619,25 @@ internal fun MessageCard(
                 SelectionIndicator(selected = selected)
                 Spacer(Modifier.width(10.dp))
             }
-            Box(
-                modifier = Modifier
-                    .width(3.dp)
-                    .fillMaxHeight()
-                    .padding(vertical = 1.dp)
-                    .background(
-                        color = tier.accentColor(gotifyColors)
-                            .copy(alpha = if (isUnread) 1f else 0.45f),
-                        shape = RoundedCornerShape(2.dp)
-                    )
-            )
-            Spacer(Modifier.width(11.dp))
 
-            Column(Modifier.weight(1f)) {
+            // 不使用 IntrinsicSize.Min + fillMaxHeight：卡片内容包含 BoxWithConstraints，
+            // Compose 会因此向 SubcomposeLayout 请求 intrinsic measurement，运行时直接崩溃。
+            // 把优先级竖条画在内容列的背景层，既保持整卡高度，又不触发 intrinsic 测量。
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .drawBehind {
+                        val inset = 1.dp.toPx()
+                        drawRoundRect(
+                            color = tier.accentColor(gotifyColors)
+                                .copy(alpha = if (isUnread) 1f else 0.45f),
+                            topLeft = Offset(0f, inset),
+                            size = Size(3.dp.toPx(), (size.height - inset * 2).coerceAtLeast(0f)),
+                            cornerRadius = CornerRadius(2.dp.toPx())
+                        )
+                    }
+                    .padding(start = 14.dp)
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically

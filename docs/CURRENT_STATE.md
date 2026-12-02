@@ -16,6 +16,7 @@ Pulse 已经是一个可用的独立 Android Gotify 客户端：实时接收、�
 ### 通知卡片与 Miuix 符号图标（2026-12-02）
 
 - 通知卡片取消内容区贯穿整高的左右分栏：标题与来源图标同处上行，正文摘要分为两行，时间戳固定在右下角，摘要可延伸到时间戳左侧。
+- 修复通知页启动闪退：移除 `IntrinsicSize.Min + fillMaxHeight` 与 `BoxWithConstraints` 的组合，改用内容列 `drawBehind` 绘制优先级竖条，避免 Compose intrinsic measurement 异常。
 - Miuix 依赖统一升级到 `0.9.5-rc03`，以官方 `miuix-icons-symbol` 替换旧 extended/glass/basic 图标 API。
 - 底部 tab 改用 `NotificationReminders`、`OuterScreenApps`、`AppSettings`；应用卡片的 ListView/Edit 与通知详情复制验证码使用 `Regular`（wght=330）符号字重。
 - 所有现存旧图标引用已迁移，低版本顶栏、玻璃弹层和普通回退路径继续共用同一套符号图标。
@@ -102,6 +103,7 @@ Pulse 已经是一个可用的独立 Android Gotify 客户端：实时接收、�
 
 - `scripts/test.sh`：JVM 单元测试构建与执行通过；5 个集成测试因未设 `GOTIFY_E2E` 默认跳过。
 - `scripts/build.sh lintDebug`：debug APK 构建与 Android Lint 全部通过（`app/build/outputs/apk/debug/app-debug.apk`，22 MB）。
+- 真机 Debug 日志确认崩溃根因：`IntrinsicSize.Min` 对包含 `BoxWithConstraints` 的卡片请求 intrinsic measurement，触发 `IllegalStateException`；已按日志堆栈修复。
 - `git diff --check`：通过。
 
 未执行：
